@@ -88,7 +88,7 @@ public class AdminQuizController {
     }
 
     @PutMapping("/solo/{id}/terms")
-    @Operation(summary = "Changer le prix, la prime ou le nombre de questions d'un quiz solo ouvert",
+    @Operation(summary = "Changer le prix, la prime, le nombre de questions ou le temps par question d'un quiz solo ouvert",
             description = "Prend effet des la prochaine partie ; les parties passees et en cours gardent leurs "
                     + "valeurs. Estimation perdante : 409 SOLO_TERMS_UNPROFITABLE sauf confirmUnprofitable. "
                     + "Nombre de questions change : le classement du quiz repart de zero.")

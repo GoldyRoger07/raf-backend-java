@@ -67,7 +67,66 @@ class SoloTermsChangeTest extends IntegrationTest {
     }
 
     private SoloTermsDto terms(int price, long prize, int questions, boolean confirm) {
-        return new SoloTermsDto(price, prize, questions, confirm);
+        return new SoloTermsDto(price, prize, questions, null, confirm);
+    }
+
+    private SoloTermsDto seconds(Long quizId, int seconds) {
+        Quiz q = quiz(quizId);
+        return new SoloTermsDto(q.getTicketPriceCredits(), q.getSoloPrizeHtg(), q.getQuestionsPerGame(), seconds, true);
+    }
+
+    private int sessionSeconds(Long sessionId) {
+        return jdbc.queryForObject("SELECT question_duration_seconds FROM game_sessions WHERE id = ?",
+                Integer.class, sessionId);
+    }
+
+    @Test
+    void theQuestionTimeChangesForNextGamesOnly() {
+        Long quizId = data.soloQuiz(data.categoryWithQuestions(50), 3);
+        int initial = quiz(quizId).getQuestionDurationSeconds();
+        User early = funded(TestData.SOLO_ENTRY);
+        GameStartResponse running = gameService.start(early.getId(), quizId, IP, UA, null);
+
+        quizService.changeSoloTerms(null, quizId, seconds(quizId, initial + 7));
+        assertThat(quiz(quizId).getQuestionDurationSeconds()).isEqualTo(initial + 7);
+
+        // Partie en cours : temps d'origine. Partie suivante : nouveau temps.
+        assertThat(sessionSeconds(running.sessionId())).isEqualTo(initial);
+        GameStartResponse fresh = gameService.start(funded(TestData.SOLO_ENTRY).getId(), quizId, IP, UA, null);
+        assertThat(sessionSeconds(fresh.sessionId())).isEqualTo(initial + 7);
+    }
+
+    @Test
+    void anOldBackOfficeWithoutTheTimeKeepsIt() {
+        Long quizId = data.soloQuiz(data.categoryWithQuestions(50), 3);
+        int initial = quiz(quizId).getQuestionDurationSeconds();
+        quizService.changeSoloTerms(null, quizId, terms(TestData.SOLO_ENTRY + 1, TestData.SOLO_PRIZE, 3, true));
+        assertThat(quiz(quizId).getQuestionDurationSeconds()).isEqualTo(initial);
+    }
+
+    @Test
+    void theQuestionTimeDoesNotRestartTheLeaderboard() {
+        Long quizId = data.soloQuiz(data.categoryWithQuestions(50), 3);
+        play(funded(TestData.SOLO_ENTRY), quizId, 2);
+        quizService.changeSoloTerms(null, quizId, seconds(quizId, quiz(quizId).getQuestionDurationSeconds() + 3));
+        assertThat(quiz(quizId).getLeaderboardSince()).isNull();
+        assertThat(leaderboard.leaderboard(quiz(quizId), data.player().getId()).players()).isEqualTo(1);
+    }
+
+    @Test
+    void aPlayerWhoSawTheOldTimeIsNotCharged() {
+        Long quizId = data.soloQuiz(data.categoryWithQuestions(50), 3);
+        int initial = quiz(quizId).getQuestionDurationSeconds();
+        User player = funded(TestData.SOLO_ENTRY);
+        quizService.changeSoloTerms(null, quizId, seconds(quizId, initial + 5));
+
+        assertApiError(ErrorCode.SOLO_TERMS_CHANGED, () -> gameService.start(player.getId(), quizId, IP, UA, null,
+                new GameService.SeenTerms(TestData.SOLO_ENTRY, TestData.SOLO_PRIZE, 3, initial)));
+        assertThat(data.balance(player.getId(), BalanceType.CREDIT)).isEqualTo(TestData.SOLO_ENTRY);
+
+        gameService.start(player.getId(), quizId, IP, UA, null,
+                new GameService.SeenTerms(TestData.SOLO_ENTRY, TestData.SOLO_PRIZE, 3, initial + 5));
+        assertThat(data.balance(player.getId(), BalanceType.CREDIT)).isZero();
     }
 
     @Test

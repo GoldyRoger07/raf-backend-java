@@ -188,11 +188,14 @@ public class GameService {
      * Regles d'un quiz solo telles que le joueur les avait a l'ecran au moment de lancer.
      * Un champ null n'est pas verifie (anciens clients).
      */
-    public record SeenTerms(Integer priceCredits, Long prizeHtg, Integer questions) {
+    public record SeenTerms(Integer priceCredits, Long prizeHtg, Integer questions, Integer questionSeconds) {
+        public SeenTerms(Integer priceCredits, Long prizeHtg, Integer questions) {
+            this(priceCredits, prizeHtg, questions, null);
+        }
     }
 
     /**
-     * @param seen solo : prix, prime et nombre de questions affiches au joueur. S'ils ne sont
+     * @param seen solo : prix, prime, nombre de questions et temps par question affiches au joueur. S'ils ne sont
      *        plus ceux du quiz (regles changees entre-temps), la partie est refusee
      *        ({@code SOLO_TERMS_CHANGED}) avant tout debit : on ne preleve jamais un prix que le
      *        joueur n'a pas vu.
@@ -334,10 +337,13 @@ public class GameService {
         int price = adjustment.map(a -> a.price(quiz.getTicketPriceCredits())).orElse(quiz.getTicketPriceCredits());
         int plannedQuestions = adjustment.map(a -> a.questions(quiz.getQuestionsPerGame()))
                 .orElse(quiz.getQuestionsPerGame());
+        int plannedSeconds = adjustment.map(a -> a.questionSeconds(quiz.getQuestionDurationSeconds()))
+                .orElse(quiz.getQuestionDurationSeconds());
         // Regles changees depuis que le joueur a ouvert l'ecran : rien n'est debite.
         if (seen != null && ((seen.priceCredits() != null && seen.priceCredits() != price)
                 || (seen.prizeHtg() != null && !seen.prizeHtg().equals(quiz.getSoloPrizeHtg()))
-                || (seen.questions() != null && seen.questions() != plannedQuestions))) {
+                || (seen.questions() != null && seen.questions() != plannedQuestions)
+                || (seen.questionSeconds() != null && seen.questionSeconds() != plannedSeconds))) {
             throw new ApiException(ErrorCode.SOLO_TERMS_CHANGED);
         }
         boolean offered = !quiz.isFree() && firstSoloOfferService.claim(user);

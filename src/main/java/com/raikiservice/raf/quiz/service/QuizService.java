@@ -483,7 +483,7 @@ public class QuizService {
     }
 
     /**
-     * Change le prix, la prime ou le nombre de questions d'un quiz solo ouvert.
+     * Change le prix, la prime, le nombre de questions ou le temps par question d'un quiz solo ouvert.
      *
      * <p>Chaque partie garde ses propres valeurs (prix paye, prime, questions tirees) : les
      * parties passees et celles en cours ne changent pas, seules les suivantes prennent les
@@ -511,9 +511,13 @@ public class QuizService {
         int price = request.entryPriceCredits();
         long prize = request.prizeHtg();
         int questions = request.questionsPerGame();
+        int seconds = request.questionDurationSeconds() == null
+                ? quiz.getQuestionDurationSeconds() : request.questionDurationSeconds();
         long previousPrize = quiz.getSoloPrizeHtg() == null ? 0 : quiz.getSoloPrizeHtg();
         boolean questionsChanged = questions != quiz.getQuestionsPerGame();
-        if (price == quiz.getTicketPriceCredits() && prize == previousPrize && !questionsChanged) {
+        boolean secondsChanged = seconds != quiz.getQuestionDurationSeconds();
+        if (price == quiz.getTicketPriceCredits() && prize == previousPrize && !questionsChanged
+                && !secondsChanged) {
             return quiz;
         }
 
@@ -539,10 +543,13 @@ public class QuizService {
         }
 
         String before = "prix=" + quiz.getTicketPriceCredits() + " credits, prime=" + previousPrize
-                + " HTG, questions=" + quiz.getQuestionsPerGame();
+                + " HTG, questions=" + quiz.getQuestionsPerGame()
+                + ", temps=" + quiz.getQuestionDurationSeconds() + " s";
         quiz.setTicketPriceCredits(price);
         quiz.setSoloPrizeHtg(prize);
         quiz.setQuestionsPerGame(questions);
+        // Le temps ne remet pas le classement a zero (choix du 2026-12-01).
+        quiz.setQuestionDurationSeconds(seconds);
         Instant now = Instant.now();
         if (questionsChanged) {
             quiz.setLeaderboardSince(now);
@@ -550,6 +557,7 @@ public class QuizService {
         // Le disjoncteur juge les nouvelles regles sur leurs propres parties.
         quiz.setBreakerCountedSince(now);
         String after = "prix=" + price + " credits, prime=" + prize + " HTG, questions=" + questions
+                + ", temps=" + seconds + " s"
                 + (economics.profitable() ? "" : " (estime perdant, confirme)")
                 + (questionsChanged ? ", classement remis a zero" : "");
         auditService.record(actorId, "QUIZ_SOLO_TERMS_CHANGED", "Quiz", String.valueOf(id), before, after);

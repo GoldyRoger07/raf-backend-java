@@ -12,5 +12,7 @@ public record StartGameDto(
         /** Solo : prime affichee au joueur (HTG). Facultatif. */
         Long expectedPrizeHtg,
         /** Solo : nombre de questions affiche au joueur. Facultatif. */
-        Integer expectedQuestions) {
+        Integer expectedQuestions,
+        /** Solo : temps par question affiche au joueur (secondes). Facultatif. */
+        Integer expectedQuestionSeconds) {
 }

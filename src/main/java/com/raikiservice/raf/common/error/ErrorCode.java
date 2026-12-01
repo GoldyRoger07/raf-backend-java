@@ -144,7 +144,7 @@ public enum ErrorCode {
             "Ce sujet a deja ete joue aujourd'hui depuis un autre compte utilise sur cet appareil. "
                     + "Revenez demain ou choisissez un autre sujet."),
     SOLO_TERMS_CHANGED(HttpStatus.CONFLICT,
-            "Les regles de ce quiz viennent de changer : verifie le nouveau prix avant de jouer."),
+            "Les regles de ce quiz viennent de changer : verifie les nouvelles regles avant de jouer."),
     SOLO_TERMS_UNPROFITABLE(HttpStatus.CONFLICT,
             "Avec ces valeurs, le quiz est estime perdant. Confirmez pour enregistrer quand meme."),
     GAME_INVALID_ANSWER(HttpStatus.UNPROCESSABLE_CONTENT, "Cette reponse ne correspond pas a la partie."),
