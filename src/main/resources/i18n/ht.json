@@ -188,5 +188,18 @@
   "Si un compte non verifie correspond a cette adresse, un nouvel email vient d'etre envoye.": "Si gen yon kont ki poko verifye ak adrès sa a, nou fèk voye yon nouvo imèl.",
   "Votre compte a ete supprime.": "Nou efase kont ou.",
   "Code de confirmation envoye par email.": "Nou voye kòd konfimasyon an pa imèl.",
-  "Confirmez votre adresse email avant de demander un retrait.": "Konfime adrès imèl ou anvan ou mande yon retrè."
+  "Confirmez votre adresse email avant de demander un retrait.": "Konfime adrès imèl ou anvan ou mande yon retrè.",
+  "Les commentaires sont fermes ici.": "Kòmantè yo fèmen isit la.",
+  "Cette discussion est verrouillee : tu peux la lire, mais plus y ecrire.": "Diskisyon sa a bloke : ou ka li l, men ou pa ka ekri ladan l ankò.",
+  "Les j'aime sont desactives ici.": "Bouton « renmen » an dezaktive isit la.",
+  "Confirme ton email ou ton telephone pour pouvoir commenter.": "Konfime imèl ou oswa telefòn ou pou w ka fè kòmantè.",
+  "Tu ne peux pas commenter pour le moment.": "Ou pa ka fè kòmantè pou kounye a.",
+  "Tu ne peux pas commenter jusqu'au {}.": "Ou pa ka fè kòmantè jiska {0}.",
+  "Patiente quelques secondes avant de commenter a nouveau.": "Tann kèk segonn anvan ou fè yon lòt kòmantè.",
+  "Tu as atteint la limite de commentaires pour aujourd'hui. Reviens demain.": "Ou rive nan limit kòmantè pou jodi a. Tounen demen.",
+  "Ce commentaire n'est pas valide.": "Kòmantè sa a pa valab.",
+  "Un commentaire fait au plus {} caracteres.": "Yon kòmantè pa ka depase {0} karaktè.",
+  "Le commentaire est vide.": "Kòmantè a vid.",
+  "On ne repond pas a une reponse : reponds au commentaire principal.": "Ou pa ka reponn yon repons : reponn kòmantè prensipal la.",
+  "Ce n'est pas ton commentaire.": "Se pa kòmantè pa w."
 }

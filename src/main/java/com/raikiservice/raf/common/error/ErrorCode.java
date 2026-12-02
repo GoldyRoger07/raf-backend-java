@@ -204,6 +204,19 @@ public enum ErrorCode {
             "Le montant est trop petit pour obtenir un credit."),
     WITHDRAWAL_PROVIDER_INVALID(HttpStatus.BAD_REQUEST, "Ce moyen de retrait n'existe pas."),
 
+    COMMUNITY_COMMENTS_CLOSED(HttpStatus.CONFLICT, "Les commentaires sont fermes ici."),
+    COMMUNITY_COMMENTS_LOCKED(HttpStatus.CONFLICT,
+            "Cette discussion est verrouillee : tu peux la lire, mais plus y ecrire."),
+    COMMUNITY_LIKES_CLOSED(HttpStatus.CONFLICT, "Les j'aime sont desactives ici."),
+    COMMUNITY_CONTACT_UNVERIFIED(HttpStatus.FORBIDDEN,
+            "Confirme ton email ou ton telephone pour pouvoir commenter."),
+    COMMUNITY_BANNED(HttpStatus.FORBIDDEN, "Tu ne peux pas commenter pour le moment."),
+    COMMUNITY_TOO_FAST(HttpStatus.TOO_MANY_REQUESTS,
+            "Patiente quelques secondes avant de commenter a nouveau."),
+    COMMUNITY_DAILY_LIMIT(HttpStatus.TOO_MANY_REQUESTS,
+            "Tu as atteint la limite de commentaires pour aujourd'hui. Reviens demain."),
+    COMMUNITY_COMMENT_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "Ce commentaire n'est pas valide."),
+
     SETTING_INVALID(HttpStatus.BAD_REQUEST, "Valeur de parametre invalide."),
 
     RESOURCE_NOT_FOUND(HttpStatus.NOT_FOUND, "Ressource introuvable."),

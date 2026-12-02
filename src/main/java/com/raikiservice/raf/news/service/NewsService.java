@@ -11,6 +11,8 @@ import com.raikiservice.raf.common.audit.AuditService;
 import com.raikiservice.raf.common.error.ApiException;
 import com.raikiservice.raf.common.web.SearchTerms;
 import com.raikiservice.raf.common.web.SqlSorts;
+import com.raikiservice.raf.community.service.CommunityModerationService;
+import com.raikiservice.raf.community.service.TargetType;
 import com.raikiservice.raf.media.service.MediaUrls;
 import com.raikiservice.raf.news.web.dto.NewsDtos.NewsItem;
 import com.raikiservice.raf.news.web.dto.NewsDtos.NewsRequest;
@@ -45,6 +47,7 @@ public class NewsService {
 
     private final JdbcTemplate jdbc;
     private final AuditService auditService;
+    private final CommunityModerationService communityModerationService;
 
     // --- App joueur ---------------------------------------------------------------
 
@@ -166,6 +169,7 @@ public class NewsService {
     @Transactional
     public void delete(Long actorId, Long id) {
         NewsResponse news = get(id);
+        communityModerationService.purgeTarget(TargetType.NEWS, id);
         jdbc.update("DELETE FROM news_posts WHERE id = ?", id);
         auditService.record(actorId, "NEWS_DELETED", "News", String.valueOf(id), news.title(), null);
     }

@@ -13,10 +13,12 @@ import com.raikiservice.raf.common.error.ApiException;
 import com.raikiservice.raf.common.error.ErrorCode;
 
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
+import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -44,6 +46,20 @@ public abstract class IntegrationTest {
 
     @Autowired
     protected TestInfrastructure.CapturingPushSender pushes;
+
+    @Autowired
+    private JdbcTemplate accountsJdbc;
+
+    /**
+     * Retire les comptes des tests precedents : sinon ils s'accumulent pendant la suite,
+     * et chaque notification a tous les joueurs ou a tous les admins s'allonge jusqu'a
+     * retarder celles que les tests attendent. Passe avant les @BeforeEach des classes
+     * de test ; l'historique (tickets, gains, parties) est garde.
+     */
+    @BeforeEach
+    void retirePreviousTestAccounts() {
+        accountsJdbc.update("UPDATE users SET status = 'DELETED' WHERE status <> 'DELETED'");
+    }
 
     protected static void assertApiError(ErrorCode expected, ThrowingCallable call) {
         assertThatThrownBy(call)
