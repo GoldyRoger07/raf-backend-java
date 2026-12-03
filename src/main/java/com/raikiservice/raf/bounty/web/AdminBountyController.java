@@ -13,6 +13,7 @@ import com.raikiservice.raf.bounty.web.dto.BountyDtos.CreateRequest;
 import com.raikiservice.raf.bounty.web.dto.BountyDtos.KeyCountRequest;
 import com.raikiservice.raf.bounty.web.dto.BountyDtos.KeyRequest;
 import com.raikiservice.raf.bounty.web.dto.BountyDtos.QuizOption;
+import com.raikiservice.raf.bounty.web.dto.BountyDtos.RefuseRequest;
 import com.raikiservice.raf.bounty.web.dto.BountyDtos.UpdateRequest;
 
 import io.swagger.v3.oas.annotations.Operation;
@@ -123,6 +124,14 @@ public class AdminBountyController {
     public void cancel(@AuthenticationPrincipal UserPrincipal admin, @PathVariable Long id,
             @Valid @RequestBody CancelRequest request) {
         bountyService.cancel(admin.getId(), id, request.reason());
+    }
+
+    @PostMapping("/{id}/refuse")
+    @PreAuthorize(SUPER_ADMIN)
+    @Operation(summary = "Refuser le gagnant (avant versement) : ses cles retirees, la prime reprend")
+    public AdminDetail refuse(@AuthenticationPrincipal UserPrincipal admin, @PathVariable Long id,
+            @Valid @RequestBody RefuseRequest request) {
+        return bountyService.refuseWinner(admin.getId(), id, request.reason());
     }
 
     @PostMapping("/{id}/pay")

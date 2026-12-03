@@ -211,5 +211,7 @@
   "Gagnant : {}, premier joueur à réunir toutes les clés ({}). Prime : {} HTG. Bravo !": "Moun ki genyen : {0}, premye jwè ki rasanble tout kle yo ({1}). Prim : {2} HTG. Bravo !",
   "🗝️ {} commence !": "🗝️ {0} kòmanse !",
   "Clés cachées dans les quiz solo : {}. Le premier joueur qui les réunit toutes remporte {} HTG. Indices et classement dans l'Actualité.": "Kantite kle ki kache nan quiz solo yo : {0}. Premye jwè ki rasanble yo tout ap genyen {1} HTG. Endis ak klasman yo nan Aktyalite.",
-  "La Chasse aux Clés": "Lachas Kle yo"
+  "La Chasse aux Clés": "Lachas Kle yo",
+  "🗝️ {} continue !": "🗝️ {0} kontinye !",
+  "La victoire annoncée n'a pas été validée par l'équipe RAF. La chasse reprend : prime de {} HTG.": "Ekip RAF la pa valide viktwa nou te anonse a. Lachas la rekòmanse : prim {0} HTG."
 }

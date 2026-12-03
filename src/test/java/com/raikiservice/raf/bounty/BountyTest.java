@@ -116,6 +116,93 @@ class BountyTest extends IntegrationTest {
     }
 
     @Test
+    void aRefusedWinnerLosesHisKeysAndTheHuntGoesOn() {
+        Long id = running(true);
+        User cheat = funded();
+        User honest = funded();
+        play(cheat, quizA, 3);
+        play(honest, quizA, 3);
+        play(cheat, quizB, 3);
+        Long boss = data.superAdmin().getId();
+
+        AdminDetail reopened = bounties.refuseWinner(boss, id, "Comptes lies");
+        assertThat(reopened.status()).isEqualTo("RUNNING");
+        assertThat(reopened.winnerUserId()).isNull();
+        assertThat(reopened.payoutStatus()).isNull();
+        assertThat(reopened.refusals()).singleElement().satisfies(r -> {
+            assertThat(r.userId()).isEqualTo(cheat.getId());
+            assertThat(r.keysRemoved()).isEqualTo(2);
+        });
+        assertThat(bounties.hunt(cheat.getId()).bounty().myKeys()).isZero();
+        assertThat(bounties.hunt(cheat.getId()).hallOfFame()).noneMatch(entry -> entry.id().equals(id));
+        assertThatThrownBy(() -> bounties.refuseWinner(boss, id, "encore")).isInstanceOf(ApiException.class);
+
+        // Le refuse ne collecte plus ; l'autre joueur continue et gagne.
+        jdbc.update("UPDATE game_sessions SET solo_day = DATE_SUB(solo_day, INTERVAL 1 DAY) WHERE user_id = ?",
+                cheat.getId());
+        jdbc.update("UPDATE wallet_transactions SET idempotency_key = CONCAT(idempotency_key, ':veille') "
+                + "WHERE idempotency_key LIKE CONCAT('solo:', ?, ':%')", cheat.getId());
+        assertThat(play(cheat, quizA, 3).keyFound()).isNull();
+        assertThat(play(honest, quizB, 3).keyFound().wonBounty()).isTrue();
+        assertThat(bounties.get(id).winnerUserId()).isEqualTo(honest.getId());
+        long before = data.balance(cheat.getId(), BalanceType.WINNINGS);
+        bounties.pay(boss, id);
+        assertThat(data.balance(cheat.getId(), BalanceType.WINNINGS)).isEqualTo(before);
+    }
+
+    @Test
+    void aBountyStartsWithSomeKeysAndTheOthersAreHiddenLater() throws Exception {
+        Long boss = data.superAdmin().getId();
+        AdminDetail draft = bounties.create(boss, new CreateRequest("Partielle", PRIZE, true, 3));
+        List<AdminKey> keys = draft.keys();
+        Long quizC = data.soloQuiz(data.categoryWithQuestions(30), 3);
+
+        // Ordre impose : pas de trou (1 et 3 sans la 2).
+        place(draft.id(), keys.get(0), quizA);
+        place(draft.id(), keys.get(2), quizC);
+        assertThatThrownBy(() -> bounties.start(boss, draft.id())).isInstanceOf(ApiException.class);
+        place(draft.id(), keys.get(2), null);
+        place(draft.id(), keys.get(1), quizB);
+        bounties.start(boss, draft.id());
+
+        // Pour le joueur, rien ne distingue la cle pas encore cachee.
+        User player = funded();
+        String json = mvc.perform(get("/api/bounty").header("Authorization", token(player)))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(json).doesNotContainIgnoringCase("placed").doesNotContainIgnoringCase("hidden");
+        assertThat(bounties.hunt(player.getId()).bounty().keys()).hasSize(3);
+
+        // Les deux cles cachees ne suffisent pas pour gagner.
+        play(player, quizA, 3);
+        assertThat(play(player, quizB, 3).keyFound().wonBounty()).isFalse();
+        assertThat(bounties.get(draft.id()).status()).isEqualTo("RUNNING");
+
+        // Ordre impose en cours de prime : la 2 ne quitte pas son quiz tant que la 3 est cachee.
+        // Partie lancee avant que la 3e cle soit cachee : elle ne compte pas.
+        GameStartResponse early = gameService.start(player.getId(), quizC, "127.0.0.1", "junit");
+        place(draft.id(), keys.get(2), quizC);
+        assertThatThrownBy(() -> place(draft.id(), keys.get(1), null)).isInstanceOf(ApiException.class);
+        assertThat(finish(player, early, 3).keyFound()).isNull();
+
+        User other = funded();
+        play(other, quizA, 3);
+        play(other, quizB, 3);
+        assertThat(play(other, quizC, 3).keyFound().wonBounty()).isTrue();
+    }
+
+    @Test
+    void inOrderKeysCannotBeHiddenOutOfOrderWhileRunning() {
+        Long boss = data.superAdmin().getId();
+        AdminDetail draft = bounties.create(boss, new CreateRequest("Ordre", PRIZE, true, 3));
+        place(draft.id(), draft.keys().get(0), quizA);
+        bounties.start(boss, draft.id());
+        Long quizC = data.soloQuiz(data.categoryWithQuestions(30), 3);
+        assertThatThrownBy(() -> place(draft.id(), draft.keys().get(2), quizC)).isInstanceOf(ApiException.class);
+        place(draft.id(), draft.keys().get(1), quizB);
+        place(draft.id(), draft.keys().get(2), quizC);
+    }
+
+    @Test
     void autoPayoutCreditsAtOnce() {
         bounties.setConfig(data.superAdmin().getId(), new Config("Chasse", "Sous-titre", true));
         Long id = running(true);

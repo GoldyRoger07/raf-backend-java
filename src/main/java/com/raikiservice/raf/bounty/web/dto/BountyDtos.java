@@ -129,7 +129,15 @@ public final class BountyDtos {
             String cancelReason,
             Instant createdAt,
             List<AdminKey> keys,
-            List<AdminLeaderboardEntry> leaderboard) {
+            List<AdminLeaderboardEntry> leaderboard,
+            List<Refusal> refusals) {
+    }
+
+    /** Gagnant refuse : ses cles retirees, plus de collecte dans cette prime. */
+    public record Refusal(Long userId, String name, String reason, int keysRemoved, String byName, Instant at) {
+    }
+
+    public record RefuseRequest(@NotBlank @Size(max = 255) String reason) {
     }
 
     /**

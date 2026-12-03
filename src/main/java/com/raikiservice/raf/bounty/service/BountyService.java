@@ -23,6 +23,7 @@ import com.raikiservice.raf.bounty.web.dto.BountyDtos.LeaderboardEntry;
 import com.raikiservice.raf.bounty.web.dto.BountyDtos.PlayerBounty;
 import com.raikiservice.raf.bounty.web.dto.BountyDtos.PlayerKey;
 import com.raikiservice.raf.bounty.web.dto.BountyDtos.QuizOption;
+import com.raikiservice.raf.bounty.web.dto.BountyDtos.Refusal;
 import com.raikiservice.raf.bounty.web.dto.BountyDtos.UpdateRequest;
 import com.raikiservice.raf.common.audit.AuditService;
 import com.raikiservice.raf.common.error.ApiException;
@@ -128,6 +129,11 @@ public class BountyService {
             return null;
         }
         if (isStaffOrTest(userId)) {
+            return null;
+        }
+        // Gagnant refuse de cette prime : plus aucune cle.
+        if (count("SELECT COUNT(*) FROM bounty_exclusions WHERE bounty_id = ? AND user_id = ?",
+                key.bountyId(), userId) > 0) {
             return null;
         }
         // Verrou de la prime : deux joueurs ne peuvent pas la gagner en meme temps.
@@ -389,6 +395,16 @@ public class BountyService {
                         join(rs.getString("first_name"), rs.getString("last_name")), rs.getInt("nb"),
                         positions(rs.getString("positions")), instant(rs, "last_at")), id);
 
+        List<Refusal> refusals = jdbc.query("""
+                SELECT e.*, u.first_name, u.last_name, a.first_name AS a_first, a.last_name AS a_last
+                FROM bounty_exclusions e JOIN users u ON u.id = e.user_id
+                LEFT JOIN users a ON a.id = e.created_by_id
+                WHERE e.bounty_id = ? ORDER BY e.created_at
+                """, (rs, row) -> new Refusal(rs.getLong("user_id"), join(rs.getString("first_name"),
+                rs.getString("last_name")), rs.getString("reason"), rs.getInt("keys_removed"),
+                rs.getObject("created_by_id") == null ? null : join(rs.getString("a_first"), rs.getString("a_last")),
+                instant(rs, "created_at")), id);
+
         return jdbc.query("""
                 SELECT b.*, u.first_name, u.last_name FROM bounties b LEFT JOIN users u ON u.id = b.winner_user_id
                 WHERE b.id = ?
@@ -396,7 +412,7 @@ public class BountyService {
                 rs.getBoolean("in_order"), rs.getString("status"), instant(rs, "started_at"),
                 instant(rs, "finished_at"), rs.getObject("winner_user_id", Long.class), fullName(rs),
                 rs.getString("payout_status"), instant(rs, "paid_at"), rs.getString("cancel_reason"),
-                instant(rs, "created_at"), keys, leaderboard), id).stream().findFirst()
+                instant(rs, "created_at"), keys, leaderboard, refusals), id).stream().findFirst()
                 .orElseThrow(() -> ApiException.notFound("Prime"));
     }
 
@@ -520,6 +536,9 @@ public class BountyService {
                 throw new ApiException(ErrorCode.CONFLICT,
                         "Cette cle a deja ete trouvee : elle ne peut plus changer de quiz.");
             }
+            if ("RUNNING".equals(bounty.status()) && bounty.inOrder()) {
+                checkNoGap(id, keyId, after != null);
+            }
             if (after != null) {
                 checkQuiz(after);
                 if (count("SELECT COUNT(*) FROM bounty_keys WHERE bounty_id = ? AND quiz_id = ? AND id <> ?",
@@ -542,7 +561,30 @@ public class BountyService {
         return get(id);
     }
 
-    /** Lancement : toutes les cles cachees, aucune autre prime en cours. */
+    /**
+     * Ordre impose, prime en cours : les cles cachees sont toujours les premieres (pas de
+     * trou). Cacher la cle n demande les cles 1 a n-1 cachees ; retirer la cle n de son
+     * quiz demande qu'aucune cle apres elle ne soit cachee.
+     */
+    private void checkNoGap(Long bountyId, Long keyId, boolean placing) {
+        int position = jdbc.queryForObject("SELECT position FROM bounty_keys WHERE id = ?", Integer.class, keyId);
+        if (placing && count("SELECT COUNT(*) FROM bounty_keys WHERE bounty_id = ? AND position < ? AND quiz_id IS NULL",
+                bountyId, position) > 0) {
+            throw new ApiException(ErrorCode.VALIDATION_ERROR,
+                    "Cles dans l'ordre : cachez d'abord les cles precedentes.");
+        }
+        if (!placing && count("SELECT COUNT(*) FROM bounty_keys WHERE bounty_id = ? AND position > ? AND quiz_id IS NOT NULL",
+                bountyId, position) > 0) {
+            throw new ApiException(ErrorCode.VALIDATION_ERROR,
+                    "Cles dans l'ordre : une cle suivante est deja cachee, celle-ci doit le rester.");
+        }
+    }
+
+    /**
+     * Lancement : au moins une cle cachee (les autres pourront l'etre ensuite ; dans
+     * l'ordre impose, ce sont les premieres), aucune autre prime en cours. Pour gagner,
+     * il faut toujours toutes les cles prevues.
+     */
     @Transactional
     public AdminDetail start(Long actorId, Long id) {
         // Toutes les primes : deux lancements simultanes ne peuvent pas passer tous les deux.
@@ -559,18 +601,26 @@ public class BountyService {
         if (keys == 0) {
             throw new ApiException(ErrorCode.VALIDATION_ERROR, "La prime n'a aucune cle.");
         }
-        if (count("SELECT COUNT(*) FROM bounty_keys WHERE bounty_id = ? AND quiz_id IS NULL", id) > 0) {
+        int placed = count("SELECT COUNT(*) FROM bounty_keys WHERE bounty_id = ? AND quiz_id IS NOT NULL", id);
+        if (placed == 0) {
             throw new ApiException(ErrorCode.VALIDATION_ERROR,
-                    "Chaque cle doit etre cachee dans un quiz solo avant le lancement.");
+                    "Cachez au moins une cle dans un quiz solo avant le lancement.");
         }
-        for (Long quizId : jdbc.queryForList("SELECT quiz_id FROM bounty_keys WHERE bounty_id = ?", Long.class, id)) {
+        if (bounty.inOrder() && count("SELECT COUNT(*) FROM bounty_keys WHERE bounty_id = ? AND quiz_id IS NOT NULL "
+                + "AND position > ?", id, placed) > 0) {
+            throw new ApiException(ErrorCode.VALIDATION_ERROR,
+                    "Cles dans l'ordre : seules les premieres cles peuvent etre cachees (par exemple 1 et 2, pas 1 et 3).");
+        }
+        for (Long quizId : jdbc.queryForList("SELECT quiz_id FROM bounty_keys WHERE bounty_id = ? AND quiz_id IS NOT NULL",
+                Long.class, id)) {
             checkQuiz(quizId);
         }
         Timestamp now = Timestamp.from(Instant.now());
-        jdbc.update("UPDATE bounty_keys SET placed_at = ?, updated_at = ? WHERE bounty_id = ?", now, now, id);
+        jdbc.update("UPDATE bounty_keys SET placed_at = ?, updated_at = ? WHERE bounty_id = ? AND quiz_id IS NOT NULL",
+                now, now, id);
         jdbc.update("UPDATE bounties SET status = 'RUNNING', started_at = ?, updated_at = ? WHERE id = ?", now, now, id);
         auditService.record(actorId, "BOUNTY_STARTED", "Bounty", String.valueOf(id), null,
-                bounty.amountHtg() + " HTG, " + keys + " cle(s)");
+                bounty.amountHtg() + " HTG, " + keys + " cle(s) dont " + placed + " cachee(s)");
         publishNews("🗝️ " + config().name() + " commence !",
                 "Clés cachées dans les quiz solo : " + keys + ". Le premier joueur qui les réunit toutes remporte "
                         + bounty.amountHtg() + " HTG. Indices et classement dans l'Actualité.");
@@ -606,6 +656,39 @@ public class BountyService {
             throw new ApiException(ErrorCode.CONFLICT, "Cette prime n'attend pas de versement.");
         }
         payLocked(actorId, id);
+        return get(id);
+    }
+
+    /**
+     * Refus du gagnant, avant le versement : ses cles de cette prime sont retirees, il ne
+     * peut plus en collecter, et la prime reprend pour les autres avec les memes cles.
+     */
+    @Transactional
+    public AdminDetail refuseWinner(Long actorId, Long id, String reason) {
+        Bounty bounty = lock(id);
+        if (!"WON".equals(bounty.status()) || !"PENDING".equals(bounty.payoutStatus())) {
+            throw new ApiException(ErrorCode.CONFLICT,
+                    "Seul le gagnant d'une prime pas encore versee peut etre refuse.");
+        }
+        Long winnerId = jdbc.queryForObject("SELECT winner_user_id FROM bounties WHERE id = ?", Long.class, id);
+        Timestamp now = Timestamp.from(Instant.now());
+        int removed = jdbc.update("DELETE FROM bounty_key_finds WHERE bounty_id = ? AND user_id = ?", id, winnerId);
+        jdbc.update("""
+                INSERT INTO bounty_exclusions (bounty_id, user_id, reason, keys_removed, created_by_id, created_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """, id, winnerId, reason.trim(), removed, actorId, now);
+        jdbc.update("""
+                UPDATE bounties SET status = 'RUNNING', winner_user_id = NULL, finished_at = NULL,
+                       payout_status = NULL, updated_at = ?
+                WHERE id = ?
+                """, now, id);
+        auditService.record(actorId, "BOUNTY_WINNER_REFUSED", "Bounty", String.valueOf(id),
+                "joueur " + winnerId, reason.trim());
+        log.info("Chasse aux cles : gagnant {} de la prime {} refuse, {} cle(s) retiree(s)", winnerId, id, removed);
+        publishNews("🗝️ " + config().name() + " continue !",
+                "La victoire annoncée n'a pas été validée par l'équipe RAF. La chasse reprend : prime de "
+                        + bounty.amountHtg() + " HTG.");
+        notificationService.notifyUser(winnerId, NotificationMessages.bountyRefused(config().name(), id));
         return get(id);
     }
 

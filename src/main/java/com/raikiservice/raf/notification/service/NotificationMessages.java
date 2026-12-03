@@ -89,6 +89,15 @@ public final class NotificationMessages {
                 "/chasse");
     }
 
+    /** Chasse aux cles : le gagnant est refuse par l'equipe. */
+    public static NotificationMessage bountyRefused(String huntName, Long bountyId) {
+        return new NotificationMessage(NotificationType.ANNOUNCEMENT, "Victoire non validee",
+                "Votre victoire a « " + huntName + " » n'a pas ete validee par l'equipe RAF et vos cles de cette "
+                        + "chasse sont retirees. Contactez le support si vous pensez a une erreur.",
+                Map.of("bountyId", bountyId, "path", "/chasse"),
+                "/chasse");
+    }
+
     /** Chasse aux cles : la prime est versee. */
     public static NotificationMessage bountyPaid(String huntName, Long bountyId, long amountHtg) {
         return new NotificationMessage(NotificationType.PRIZE_WON, "Prime versee",
