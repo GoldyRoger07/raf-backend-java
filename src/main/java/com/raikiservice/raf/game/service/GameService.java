@@ -43,6 +43,7 @@ import com.raikiservice.raf.game.repository.GameSessionRepository;
 import com.raikiservice.raf.game.web.dto.AnswerQuestionDto;
 import com.raikiservice.raf.game.web.dto.GameOutcomeResponse;
 import com.raikiservice.raf.game.web.dto.GameResultResponse;
+import com.raikiservice.raf.bounty.service.BountyService;
 import com.raikiservice.raf.game.web.dto.GameReviewResponse;
 import com.raikiservice.raf.game.web.dto.GameStartResponse;
 import com.raikiservice.raf.game.web.dto.GameTurnResponse;
@@ -149,6 +150,7 @@ public class GameService {
     private final FirstSoloOfferService firstSoloOfferService;
     private final FraudProfileService fraudProfileService;
     private final AntiFraudService antiFraudService;
+    private final BountyService bountyService;
 
     // --- Demarrage ------------------------------------------------------------
 
@@ -976,6 +978,8 @@ public class GameService {
             }
             // Compte de test : pas de gain, il joue pour essayer.
             if (perfect && !session.isTest()) {
+                // Chasse aux cles : verrou de la prime avant celui du portefeuille.
+                bountyService.collect(session);
                 payPrize(session);
                 // Ajout automatique a la liste anti-fraude : sans-faute payants seulement.
                 // Celui-ci est paye ; l'anti-fraude touchera les parties suivantes.
@@ -1121,7 +1125,8 @@ public class GameService {
         Integer best = gameSessionRepository
                 .bestScore(session.getQuiz().getId(), userId)
                 .orElse(null);
-        return GameResultResponse.from(session, best);
+        return GameResultResponse.from(session, best,
+                session.isSolo() && session.isPerfect() ? bountyService.foundInSession(session.getId()) : null);
     }
 
     // --- Consultation ---------------------------------------------------------

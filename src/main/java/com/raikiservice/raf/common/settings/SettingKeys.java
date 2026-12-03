@@ -90,6 +90,11 @@ public final class SettingKeys {
     public static final String APP_SOLO_CASHBACK_PERCENT = "app.solo_cashback.percent";
     public static final String APP_SOLO_CASHBACK_DAILY_LIMIT = "app.solo_cashback.daily_limit";
     public static final String APP_SOLO_CASHBACK_MIN_QUESTIONS = "app.solo_cashback.min_questions";
+
+    /** Chasse aux cles (BountyService) : nom et sous-titre dans l'app, versement automatique. */
+    public static final String APP_BOUNTY_NAME = "app.bounty.name";
+    public static final String APP_BOUNTY_SUBTITLE = "app.bounty.subtitle";
+    public static final String APP_BOUNTY_AUTO_PAYOUT = "app.bounty.auto_payout";
     private static final String APP_PREFIX = "app.";
 
     /** Parametre gere par son propre ecran, hors de la liste des parametres entiers. */

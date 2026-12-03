@@ -107,6 +107,9 @@ final class ReconciliationQueries {
         queries.add(link(ReconciliationCheck.SOLO_CASHBACK_PAYMENT, "game_sessions", "GameSession",
                 "cashback_transaction_id", "b.cashback_credits IS NOT NULL", "SOLO_CASHBACK", "CREDIT",
                 "b.cashback_credits"));
+        queries.add(link(ReconciliationCheck.BOUNTY_PAYMENT,
+                "(SELECT id, winner_user_id AS user_id, amount_htg, payout_status, payout_transaction_id FROM bounties)",
+                "Bounty", "payout_transaction_id", "b.payout_status = 'PAID'", "PRIZE", "WINNINGS", "b.amount_htg"));
         // Recharge par un leader : le debit est sur le portefeuille du leader, le
         // credit sur celui du joueur. La table expose le bon titulaire en user_id.
         queries.add(link(ReconciliationCheck.LEADER_TRANSFER_DEBIT,
@@ -170,7 +173,9 @@ final class ReconciliationQueries {
                    OR (t.type = 'PRIZE'
                         AND NOT EXISTS (SELECT 1 FROM quiz_rankings b WHERE b.transaction_id = t.id)
                         AND NOT EXISTS (SELECT 1 FROM game_sessions b
-                                        WHERE b.prize_transaction_id = t.id))
+                                        WHERE b.prize_transaction_id = t.id)
+                        AND NOT EXISTS (SELECT 1 FROM bounties b
+                                        WHERE b.payout_transaction_id = t.id))
                    OR (t.type = 'COMMISSION'
                         AND NOT EXISTS (SELECT 1 FROM leader_commissions b WHERE b.transaction_id = t.id))
                    OR (t.type = 'INVITE_BONUS'

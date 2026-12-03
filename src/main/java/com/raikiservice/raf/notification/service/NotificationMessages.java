@@ -80,6 +80,24 @@ public final class NotificationMessages {
                 "/portefeuille");
     }
 
+    /** Chasse aux cles : le joueur a reuni toutes les cles le premier. */
+    public static NotificationMessage bountyWon(String huntName, Long bountyId, long amountHtg) {
+        return new NotificationMessage(NotificationType.PRIZE_WON, "Vous avez toutes les cles !",
+                "Vous remportez la prime de " + amountHtg + " HTG de « " + huntName
+                        + " ». Elle sera versee sur votre solde de gains apres validation.",
+                Map.of("bountyId", bountyId, "rewardHtg", amountHtg),
+                "/chasse");
+    }
+
+    /** Chasse aux cles : la prime est versee. */
+    public static NotificationMessage bountyPaid(String huntName, Long bountyId, long amountHtg) {
+        return new NotificationMessage(NotificationType.PRIZE_WON, "Prime versee",
+                "La prime de « " + huntName + " » est versee : " + amountHtg
+                        + " HTG credites sur votre solde de gains.",
+                Map.of("bountyId", bountyId, "rewardHtg", amountHtg),
+                "/portefeuille");
+    }
+
     /** Ouverture d'un quiz solo, annoncee a tous les joueurs. */
     public static NotificationMessage soloQuizOpened(Quiz quiz) {
         Long prize = quiz.getSoloPrizeHtg();

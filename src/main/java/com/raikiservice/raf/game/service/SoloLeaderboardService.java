@@ -107,7 +107,7 @@ public class SoloLeaderboardService {
     }
 
     /** « Jean-Baptiste Dorvil » donne « Je*** Do*** » : reconnaissable par soi, pas par les autres. */
-    static String mask(String firstName, String lastName) {
+    public static String mask(String firstName, String lastName) {
         String first = part(firstName);
         String last = part(lastName);
         return last.isEmpty() ? first : first.isEmpty() ? last : first + " " + last;

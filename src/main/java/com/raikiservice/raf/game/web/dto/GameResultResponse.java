@@ -2,6 +2,7 @@ package com.raikiservice.raf.game.web.dto;
 
 import java.time.Instant;
 
+import com.raikiservice.raf.bounty.web.dto.BountyDtos.KeyFound;
 import com.raikiservice.raf.game.domain.GameSession;
 import com.raikiservice.raf.game.domain.GameSessionStatus;
 import com.raikiservice.raf.quiz.domain.GameMode;
@@ -13,6 +14,8 @@ import com.raikiservice.raf.quiz.domain.GameMode;
  * <p>SOLO : {@code won} indique un sans-faute, et {@code prizeCredits} le prix
  * alors verse (HTG). Le joueur sait s'il a gagne, pas quelle reponse etait fausse.
  * {@code cashbackCredits} : credits rendus pour un quasi sans-faute, null sinon.
+ * {@code keyFound} : cle de la chasse gagnee par cette partie, a la fin de celle-ci
+ * seulement (null dans l'historique).
  */
 public record GameResultResponse(
         Long sessionId,
@@ -27,9 +30,14 @@ public record GameResultResponse(
         Integer bestScore,
         boolean won,
         Long prizeHtg,
-        Integer cashbackCredits) {
+        Integer cashbackCredits,
+        KeyFound keyFound) {
 
     public static GameResultResponse from(GameSession session, Integer bestScore) {
+        return from(session, bestScore, null);
+    }
+
+    public static GameResultResponse from(GameSession session, Integer bestScore, KeyFound keyFound) {
         return new GameResultResponse(
                 session.getId(),
                 session.getQuiz().getId(),
@@ -43,6 +51,7 @@ public record GameResultResponse(
                 bestScore,
                 session.isWon(),
                 session.isWon() ? session.getPrizeHtg() : null,
-                session.getCashbackCredits());
+                session.getCashbackCredits(),
+                keyFound);
     }
 }
