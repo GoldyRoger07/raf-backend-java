@@ -9,6 +9,7 @@ import com.raikiservice.raf.community.web.dto.CommunityDtos.Comment;
 import com.raikiservice.raf.community.web.dto.CommunityDtos.CommentRequest;
 import com.raikiservice.raf.community.web.dto.CommunityDtos.EditRequest;
 import com.raikiservice.raf.community.web.dto.CommunityDtos.LikeState;
+import com.raikiservice.raf.community.web.dto.CommunityDtos.ReportRequest;
 import com.raikiservice.raf.community.web.dto.CommunityDtos.Summary;
 
 import io.swagger.v3.oas.annotations.Operation;
@@ -106,6 +107,14 @@ public class CommunityController {
     @Operation(summary = "Supprimer son commentaire (et ses reponses avec lui)")
     public void delete(@AuthenticationPrincipal UserPrincipal player, @PathVariable Long id) {
         community.delete(player.getId(), id);
+    }
+
+    @PostMapping("/comments/{id}/report")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "Signaler un commentaire au staff (une fois par joueur)")
+    public void report(@AuthenticationPrincipal UserPrincipal player, @PathVariable Long id,
+            @Valid @RequestBody ReportRequest request) {
+        community.report(player.getId(), id, request.reason(), request.details());
     }
 
     @PostMapping("/comments/{id}/like")

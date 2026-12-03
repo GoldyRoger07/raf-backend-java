@@ -201,5 +201,8 @@
   "Un commentaire fait au plus {} caracteres.": "Yon kòmantè pa ka depase {0} karaktè.",
   "Le commentaire est vide.": "Kòmantè a vid.",
   "On ne repond pas a une reponse : reponds au commentaire principal.": "Ou pa ka reponn yon repons : reponn kòmantè prensipal la.",
-  "Ce n'est pas ton commentaire.": "Se pa kòmantè pa w."
+  "Ce n'est pas ton commentaire.": "Se pa kòmantè pa w.",
+  "Confirme ton email ou ton telephone pour pouvoir signaler.": "Konfime imèl ou oswa telefòn ou pou w ka siyale.",
+  "Ce commentaire ne peut pas etre signale.": "Ou pa ka siyale kòmantè sa a.",
+  "Choisis un motif.": "Chwazi yon rezon."
 }

@@ -3,6 +3,7 @@ package com.raikiservice.raf.community.web;
 import java.util.List;
 
 import com.raikiservice.raf.auth.security.UserPrincipal;
+import com.raikiservice.raf.community.service.BannedWordsService;
 import com.raikiservice.raf.community.service.CommentStatus;
 import com.raikiservice.raf.community.service.CommunityModerationService;
 import com.raikiservice.raf.community.service.CommunitySettingsService;
@@ -10,8 +11,11 @@ import com.raikiservice.raf.community.service.TargetType;
 import com.raikiservice.raf.community.web.dto.CommunityDtos.AdminComment;
 import com.raikiservice.raf.community.web.dto.CommunityDtos.Ban;
 import com.raikiservice.raf.community.web.dto.CommunityDtos.BanRequest;
+import com.raikiservice.raf.community.web.dto.CommunityDtos.BannedWord;
+import com.raikiservice.raf.community.web.dto.CommunityDtos.BannedWordRequest;
 import com.raikiservice.raf.community.web.dto.CommunityDtos.ModerationRequest;
 import com.raikiservice.raf.community.web.dto.CommunityDtos.OfficialCommentRequest;
+import com.raikiservice.raf.community.web.dto.CommunityDtos.Report;
 import com.raikiservice.raf.community.web.dto.CommunityDtos.TargetState;
 import com.raikiservice.raf.community.web.dto.CommunityDtos.TargetStateRequest;
 
@@ -48,6 +52,7 @@ public class AdminCommunityController {
 
     private final CommunityModerationService moderation;
     private final CommunitySettingsService settings;
+    private final BannedWordsService bannedWords;
 
     // --- Reglages ---------------------------------------------------------------
 
@@ -70,12 +75,13 @@ public class AdminCommunityController {
     @GetMapping("/comments")
     @Operation(summary = "File de moderation",
             description = "Filtres : status (VISIBLE, PENDING, HIDDEN, DELETED), type (NEWS, QUIZ), targetId, "
-                    + "userId, q (texte, nom ou email de l'auteur).")
+                    + "userId, q (texte, nom ou email de l'auteur), reported (signalements a traiter).")
     public Page<AdminComment> comments(@RequestParam(required = false) CommentStatus status,
             @RequestParam(required = false) TargetType type, @RequestParam(required = false) Long targetId,
             @RequestParam(required = false) Long userId, @RequestParam(required = false) String q,
+            @RequestParam(defaultValue = "false") boolean reported,
             @PageableDefault(size = 30) Pageable pageable) {
-        return moderation.list(status, type, targetId, userId, q, pageable);
+        return moderation.list(status, type, targetId, userId, q, reported, pageable);
     }
 
     @GetMapping("/comments/{id}")
@@ -123,6 +129,44 @@ public class AdminCommunityController {
     public AdminComment postOfficial(@AuthenticationPrincipal UserPrincipal staff, @PathVariable TargetType type,
             @PathVariable Long id, @Valid @RequestBody OfficialCommentRequest request) {
         return moderation.postOfficial(staff.getId(), type, id, request.body(), request.parentId(), request.pinned());
+    }
+
+    // --- Signalements -----------------------------------------------------------
+
+    @GetMapping("/comments/{id}/reports")
+    @Operation(summary = "Signalements d'un commentaire")
+    public List<Report> reports(@PathVariable Long id) {
+        return moderation.reports(id);
+    }
+
+    @PostMapping("/comments/{id}/reports/dismiss")
+    @Operation(summary = "Clore les signalements sans changer l'etat du commentaire")
+    public AdminComment dismissReports(@AuthenticationPrincipal UserPrincipal staff, @PathVariable Long id) {
+        return moderation.dismissReports(staff.getId(), id);
+    }
+
+    // --- Mots interdits ---------------------------------------------------------
+
+    @GetMapping("/banned-words")
+    @Operation(summary = "Mots interdits")
+    public List<BannedWord> bannedWords() {
+        return bannedWords.list();
+    }
+
+    @PostMapping("/banned-words")
+    @PreAuthorize("hasAnyRole('ADMIN', 'SUPER_ADMIN')")
+    @Operation(summary = "Ajouter un mot interdit (ADMIN, SUPER_ADMIN)")
+    public List<BannedWord> addBannedWord(@AuthenticationPrincipal UserPrincipal admin,
+            @Valid @RequestBody BannedWordRequest request) {
+        return bannedWords.add(admin.getId(), request.word());
+    }
+
+    @DeleteMapping("/banned-words/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN', 'SUPER_ADMIN')")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "Retirer un mot interdit (ADMIN, SUPER_ADMIN)")
+    public void removeBannedWord(@AuthenticationPrincipal UserPrincipal admin, @PathVariable Long id) {
+        bannedWords.remove(admin.getId(), id);
     }
 
     // --- Etat d'un element ------------------------------------------------------

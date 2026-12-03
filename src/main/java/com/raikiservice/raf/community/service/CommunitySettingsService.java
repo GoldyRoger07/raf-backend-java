@@ -17,6 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
  * <ul>
  *   <li>Interrupteur general : coupe par defaut. Coupe, ni like ni commentaire, nulle part.</li>
  *   <li>Par type (actualites, quiz) : commentaires et likes, ouverts par defaut.</li>
+ *   <li>Signalements : nombre qui masque un commentaire automatiquement (0 : jamais).</li>
  *   <li>Limites : longueur d'un commentaire, delai entre deux commentaires, plafond par jour.</li>
  * </ul>
  */
@@ -29,6 +30,8 @@ public class CommunitySettingsService {
     static final String MIN_INTERVAL = "app.community.min_interval_seconds";
     static final String DAILY_LIMIT = "app.community.daily_limit";
 
+    static final String REPORT_THRESHOLD = "app.community.report_threshold";
+
     public static final int MAX_LENGTH_DEFAULT = 500;
     public static final int MAX_LENGTH_MIN = 20;
     /** Taille de la colonne body. */
@@ -37,6 +40,8 @@ public class CommunitySettingsService {
     public static final int MIN_INTERVAL_MAX = 3600;
     public static final int DAILY_LIMIT_DEFAULT = 30;
     public static final int DAILY_LIMIT_MAX = 1000;
+    public static final int REPORT_THRESHOLD_DEFAULT = 5;
+    public static final int REPORT_THRESHOLD_MAX = 100;
 
     private final SettingsService settingsService;
 
@@ -48,7 +53,7 @@ public class CommunitySettingsService {
      * @param types par type ouvert aux joueurs (NEWS, QUIZ)
      */
     public record Settings(Boolean enabled, Map<TargetType, TypeSettings> types, Integer maxLength,
-            Integer minIntervalSeconds, Integer dailyLimit) {
+            Integer minIntervalSeconds, Integer dailyLimit, Integer reportThreshold) {
     }
 
     @Transactional(readOnly = true)
@@ -57,7 +62,8 @@ public class CommunitySettingsService {
         for (TargetType type : playerTypes()) {
             types.put(type, new TypeSettings(commentsEnabled(type), likesEnabled(type)));
         }
-        return new Settings(enabled(), types, maxLength(), minIntervalSeconds(), dailyLimit());
+        return new Settings(enabled(), types, maxLength(), minIntervalSeconds(), dailyLimit(),
+                reportThreshold());
     }
 
     @Transactional
@@ -65,6 +71,7 @@ public class CommunitySettingsService {
         check(request.maxLength(), MAX_LENGTH_MIN, MAX_LENGTH_MAX, "La longueur maximale");
         check(request.minIntervalSeconds(), 0, MIN_INTERVAL_MAX, "Le delai entre deux commentaires");
         check(request.dailyLimit(), 1, DAILY_LIMIT_MAX, "Le plafond par jour");
+        check(request.reportThreshold(), 0, REPORT_THRESHOLD_MAX, "Le nombre de signalements");
 
         Settings current = get();
         change(actorId, ENABLED, current.enabled(), request.enabled());
@@ -81,6 +88,7 @@ public class CommunitySettingsService {
         number(actorId, MAX_LENGTH, current.maxLength(), request.maxLength());
         number(actorId, MIN_INTERVAL, current.minIntervalSeconds(), request.minIntervalSeconds());
         number(actorId, DAILY_LIMIT, current.dailyLimit(), request.dailyLimit());
+        number(actorId, REPORT_THRESHOLD, current.reportThreshold(), request.reportThreshold());
         return get();
     }
 
@@ -116,6 +124,12 @@ public class CommunitySettingsService {
     @Transactional(readOnly = true)
     public int dailyLimit() {
         return bounded(DAILY_LIMIT, DAILY_LIMIT_DEFAULT, 1, DAILY_LIMIT_MAX);
+    }
+
+    /** Signalements ouverts qui masquent un commentaire ; 0 : jamais. */
+    @Transactional(readOnly = true)
+    public int reportThreshold() {
+        return bounded(REPORT_THRESHOLD, REPORT_THRESHOLD_DEFAULT, 0, REPORT_THRESHOLD_MAX);
     }
 
     static TargetType[] playerTypes() {

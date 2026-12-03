@@ -20,6 +20,7 @@ import java.util.stream.Collectors;
 
 import com.raikiservice.raf.auth.domain.User;
 import com.raikiservice.raf.auth.repository.UserRepository;
+import com.raikiservice.raf.common.audit.AuditService;
 import com.raikiservice.raf.common.error.ApiException;
 import com.raikiservice.raf.common.error.ErrorCode;
 import com.raikiservice.raf.community.web.dto.CommunityDtos.Comment;
@@ -64,6 +65,8 @@ public class CommunityService {
 
     private final JdbcTemplate jdbc;
     private final CommunitySettingsService settings;
+    private final BannedWordsService bannedWords;
+    private final AuditService auditService;
     private final QuizRepository quizRepository;
     private final QuizAccess quizAccess;
     private final UserRepository userRepository;
@@ -211,7 +214,10 @@ public class CommunityService {
             }
         }
         assertRate(userId);
-        Long id = insert(type, targetId, parentId, userId, body, CommentStatus.VISIBLE, false, false);
+        Optional<String> banned = bannedWords.find(body);
+        Long id = insert(type, targetId, parentId, userId, body,
+                banned.isPresent() ? CommentStatus.PENDING : CommentStatus.VISIBLE, false, false);
+        banned.ifPresent(word -> noteBannedWord(id, word));
         log.info("Commentaire {} du joueur {} sur {} {}", id, userId, type, targetId);
         return comment(userId, id);
     }
@@ -231,7 +237,21 @@ public class CommunityService {
         Timestamp now = Timestamp.from(Instant.now());
         jdbc.update("UPDATE community_comments SET body = ?, edited_at = ?, updated_at = ? WHERE id = ?",
                 body, now, now, commentId);
+        // Un mot interdit ajoute apres coup renvoie en validation ; un commentaire deja en
+        // attente y reste, meme corrige : c'est au staff de le valider.
+        bannedWords.find(body).ifPresent(word -> {
+            jdbc.update("UPDATE community_comments SET status = 'PENDING', pinned = FALSE WHERE id = ?", commentId);
+            noteBannedWord(commentId, word);
+        });
         return comment(userId, commentId);
+    }
+
+    /** Pour le staff : pourquoi ce commentaire attend. */
+    private void noteBannedWord(Long commentId, String word) {
+        jdbc.update("""
+                UPDATE community_comments SET moderation_note = ?, moderated_by_id = NULL, moderated_at = NULL
+                WHERE id = ?
+                """, "Mot interdit : " + word, commentId);
     }
 
     /** Retire par son auteur : n'apparait plus, ni lui ni ses reponses. */
@@ -243,6 +263,58 @@ public class CommunityService {
         }
         jdbc.update("UPDATE community_comments SET status = 'DELETED', pinned = FALSE, updated_at = ? WHERE id = ?",
                 Timestamp.from(Instant.now()), commentId);
+        resolveReports(commentId, null);
+    }
+
+    // --- Signalements -------------------------------------------------------------
+
+    /**
+     * Signale un commentaire au staff, une seule fois par joueur. Au seuil regle, il est
+     * masque en attendant la decision du staff.
+     */
+    @Transactional
+    public void report(Long userId, Long commentId, ReportReason reason, String details) {
+        if (!contactVerified(userId)) {
+            throw new ApiException(ErrorCode.COMMUNITY_CONTACT_UNVERIFIED,
+                    "Confirme ton email ou ton telephone pour pouvoir signaler.");
+        }
+        // Verrou : deux signalements simultanes sont comptes l'un apres l'autre.
+        jdbc.queryForList("SELECT id FROM community_comments WHERE id = ? FOR UPDATE", Long.class, commentId);
+        CommentRow comment = visibleComment(userId, commentId);
+        if (comment.official() || comment.userId().equals(userId) || comment.status() != CommentStatus.VISIBLE) {
+            throw new ApiException(ErrorCode.COMMUNITY_COMMENT_INVALID, "Ce commentaire ne peut pas etre signale.");
+        }
+        Timestamp now = Timestamp.from(Instant.now());
+        try {
+            jdbc.update("""
+                    INSERT INTO community_reports (comment_id, user_id, reason, details, created_at)
+                    VALUES (?, ?, ?, ?, ?)
+                    """, commentId, userId, reason.name(),
+                    details == null || details.isBlank() ? null : details.strip(), now);
+        } catch (DuplicateKeyException alreadyReported) {
+            return;
+        }
+        int threshold = settings.reportThreshold();
+        Long open = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM community_reports WHERE comment_id = ? AND resolved_at IS NULL",
+                Long.class, commentId);
+        if (threshold > 0 && open != null && open >= threshold) {
+            jdbc.update("""
+                    UPDATE community_comments SET status = 'HIDDEN', pinned = FALSE, moderated_by_id = NULL,
+                           moderated_at = ?, moderation_note = ?, updated_at = ?
+                    WHERE id = ?
+                    """, now, "Masque automatiquement : " + open + " signalement(s)", now, commentId);
+            auditService.record(null, "COMMENT_AUTO_HIDDEN", "Comment", String.valueOf(commentId), "VISIBLE",
+                    open + " signalement(s)");
+        }
+    }
+
+    /** Decision prise (ou commentaire retire) : ses signalements ouverts sont clos. */
+    int resolveReports(Long commentId, Long actorId) {
+        return jdbc.update("""
+                UPDATE community_reports SET resolved_at = ?, resolved_by_id = ?
+                WHERE comment_id = ? AND resolved_at IS NULL
+                """, Timestamp.from(Instant.now()), actorId, commentId);
     }
 
     // --- Regles -----------------------------------------------------------------
@@ -452,24 +524,27 @@ public class CommunityService {
         Set<Long> liked = userId == null ? Set.of() : new HashSet<>(jdbc.queryForList(
                 "SELECT target_id FROM community_likes WHERE target_type = 'COMMENT' AND user_id = ? AND target_id IN ("
                         + placeholders(ids.size()) + ")", Long.class, args(userId, ids)));
+        Set<Long> reported = userId == null ? Set.of() : new HashSet<>(jdbc.queryForList(
+                "SELECT comment_id FROM community_reports WHERE user_id = ? AND comment_id IN ("
+                        + placeholders(ids.size()) + ")", Long.class, args(userId, ids)));
         List<Comment> result = new ArrayList<>();
         for (CommentRow row : rows) {
             List<Comment> replies = null;
             if (withReplies) {
                 replies = previews.getOrDefault(row.id(), List.of()).stream()
-                        .map(r -> toComment(userId, r, likes, liked, 0, null)).toList();
+                        .map(r -> toComment(userId, r, likes, liked, reported, 0, null)).toList();
             }
-            result.add(toComment(userId, row, likes, liked, replyCounts.getOrDefault(row.id(), 0L), replies));
+            result.add(toComment(userId, row, likes, liked, reported, replyCounts.getOrDefault(row.id(), 0L), replies));
         }
         return result;
     }
 
     private static Comment toComment(Long userId, CommentRow row, Map<Long, Long> likes, Set<Long> liked,
-            long replyCount, List<Comment> replies) {
+            Set<Long> reported, long replyCount, List<Comment> replies) {
         return new Comment(row.id(), row.parentId(), row.author(), row.official(),
                 !row.official() && row.userId().equals(userId), row.body(), row.status(), row.pinned(),
                 row.editedAt() != null, row.createdAt(), likes.getOrDefault(row.id(), 0L), liked.contains(row.id()),
-                replyCount, replies);
+                replyCount, reported.contains(row.id()), replies);
     }
 
     Long insert(TargetType type, Long targetId, Long parentId, Long userId, String body, CommentStatus status,

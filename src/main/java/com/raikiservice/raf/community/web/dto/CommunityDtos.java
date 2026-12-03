@@ -5,6 +5,7 @@ import java.util.List;
 
 import com.raikiservice.raf.community.service.CommentStatus;
 import com.raikiservice.raf.community.service.CommentsState;
+import com.raikiservice.raf.community.service.ReportReason;
 import com.raikiservice.raf.community.service.TargetType;
 
 import jakarta.validation.constraints.NotNull;
@@ -68,6 +69,8 @@ public final class CommunityDtos {
             long likeCount,
             boolean liked,
             long replyCount,
+            /** Deja signale par ce joueur. */
+            boolean reported,
             List<Comment> replies) {
     }
 
@@ -86,6 +89,13 @@ public final class CommunityDtos {
             @NotNull(message = "Le commentaire est vide.")
             @Size(max = 2000, message = "Un commentaire fait au plus 2000 caracteres.")
             String body) {
+    }
+
+    public record ReportRequest(
+            @NotNull(message = "Choisis un motif.")
+            ReportReason reason,
+            @Size(max = 500, message = "Les details font au plus 500 caracteres.")
+            String details) {
     }
 
     // --- Back-office ------------------------------------------------------------
@@ -112,7 +122,29 @@ public final class CommunityDtos {
             Instant moderatedAt,
             String moderationNote,
             /** Interdiction de commenter en cours pour l'auteur. */
-            boolean authorBanned) {
+            boolean authorBanned,
+            /** Signalements pas encore traites. */
+            long openReports) {
+    }
+
+    /** Un signalement, tel que le voit le staff. */
+    public record Report(
+            Long id,
+            Long userId,
+            String reporterName,
+            ReportReason reason,
+            String details,
+            Instant createdAt,
+            Instant resolvedAt) {
+    }
+
+    public record BannedWord(Long id, String word, Instant createdAt) {
+    }
+
+    public record BannedWordRequest(
+            @NotNull(message = "Indiquez le mot.")
+            @Size(max = 100, message = "Un mot interdit fait au plus 100 caracteres.")
+            String word) {
     }
 
     /** Etat d'un element (fil de commentaires, likes). */

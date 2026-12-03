@@ -7,6 +7,7 @@ import com.raikiservice.raf.auth.domain.User;
 import com.raikiservice.raf.auth.repository.UserRepository;
 import com.raikiservice.raf.auth.security.JwtService;
 import com.raikiservice.raf.common.error.ErrorCode;
+import com.raikiservice.raf.community.service.BannedWordsService;
 import com.raikiservice.raf.community.service.CommentStatus;
 import com.raikiservice.raf.community.service.CommentsState;
 import com.raikiservice.raf.community.service.CommunityModerationService;
@@ -14,6 +15,7 @@ import com.raikiservice.raf.community.service.CommunityService;
 import com.raikiservice.raf.community.service.CommunitySettingsService;
 import com.raikiservice.raf.community.service.CommunitySettingsService.Settings;
 import com.raikiservice.raf.community.service.CommunitySettingsService.TypeSettings;
+import com.raikiservice.raf.community.service.ReportReason;
 import com.raikiservice.raf.community.service.TargetType;
 import com.raikiservice.raf.community.web.dto.CommunityDtos.BanRequest;
 import com.raikiservice.raf.community.web.dto.CommunityDtos.Comment;
@@ -30,6 +32,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -44,6 +47,7 @@ class CommunityTest extends IntegrationTest {
     @Autowired private CommunityService community;
     @Autowired private CommunityModerationService moderation;
     @Autowired private CommunitySettingsService settings;
+    @Autowired private BannedWordsService bannedWords;
     @Autowired private NewsService newsService;
     @Autowired private UserRepository userRepository;
     @Autowired private JwtService jwtService;
@@ -57,7 +61,7 @@ class CommunityTest extends IntegrationTest {
         admin = data.admin();
         settings.update(admin.getId(), new Settings(true,
                 Map.of(TargetType.NEWS, new TypeSettings(true, true), TargetType.QUIZ, new TypeSettings(true, true)),
-                500, 0, 1000));
+                500, 0, 1000, 0));
     }
 
     private Long news(boolean published) {
@@ -74,7 +78,7 @@ class CommunityTest extends IntegrationTest {
 
     @Test
     void theGeneralSwitchIsOffByDefaultAndClosesEverything() {
-        settings.update(admin.getId(), new Settings(false, null, null, null, null));
+        settings.update(admin.getId(), new Settings(false, null, null, null, null, null));
         Long newsId = news(true);
         User player = data.player();
 
@@ -159,13 +163,13 @@ class CommunityTest extends IntegrationTest {
     void rateLimitsAndLength() {
         Long newsId = news(true);
         User player = data.player();
-        settings.update(admin.getId(), new Settings(null, null, 20, 60, null));
+        settings.update(admin.getId(), new Settings(null, null, 20, 60, null, null));
         assertApiError(ErrorCode.COMMUNITY_COMMENT_INVALID, () -> post(player, newsId, "x".repeat(21)));
         assertApiError(ErrorCode.COMMUNITY_COMMENT_INVALID, () -> post(player, newsId, "   "));
         post(player, newsId, "Court");
         assertApiError(ErrorCode.COMMUNITY_TOO_FAST, () -> post(player, newsId, "Encore"));
 
-        settings.update(admin.getId(), new Settings(null, null, null, 0, 2));
+        settings.update(admin.getId(), new Settings(null, null, null, 0, 2, null));
         post(player, newsId, "Deux");
         assertApiError(ErrorCode.COMMUNITY_DAILY_LIMIT, () -> post(player, newsId, "Trois"));
     }
@@ -176,7 +180,7 @@ class CommunityTest extends IntegrationTest {
         Long quizId = data.soloQuiz(data.categoryWithQuestions(30), 3);
         User player = data.player();
         settings.update(admin.getId(), new Settings(null,
-                Map.of(TargetType.QUIZ, new TypeSettings(false, true)), null, null, null));
+                Map.of(TargetType.QUIZ, new TypeSettings(false, true)), null, null, null, null));
 
         assertApiError(ErrorCode.COMMUNITY_COMMENTS_CLOSED,
                 () -> community.post(player.getId(), TargetType.QUIZ, quizId, "Bonjour", null));
@@ -288,6 +292,95 @@ class CommunityTest extends IntegrationTest {
         assertApiError(ErrorCode.RESOURCE_NOT_FOUND, () -> moderation.get(comment.id()));
     }
 
+    private void threshold(int reports) {
+        settings.update(admin.getId(), new Settings(null, null, null, null, null, reports));
+    }
+
+    private void report(User user, Comment comment) {
+        community.report(user.getId(), comment.id(), ReportReason.INSULT, null);
+    }
+
+    @Test
+    void enoughReportsHideACommentUntilTheStaffDecides() {
+        threshold(2);
+        Long newsId = news(true);
+        User author = data.player();
+        User a = data.player();
+        User b = data.player();
+        Comment comment = post(author, newsId, "Limite");
+
+        report(a, comment);
+        report(a, comment);
+        assertThat(moderation.get(comment.id()).openReports()).isEqualTo(1);
+        assertThat(thread(a, newsId).get(0).reported()).isTrue();
+        assertThat(thread(b, newsId).get(0).reported()).isFalse();
+
+        report(b, comment);
+        assertThat(thread(a, newsId)).isEmpty();
+        assertThat(moderation.get(comment.id()).status()).isEqualTo(CommentStatus.HIDDEN);
+        assertThat(moderation.list(null, TargetType.NEWS, newsId, null, null, true, PAGE).getContent()).hasSize(1);
+
+        // Reaffiche : signalements clos, les memes joueurs ne le masquent plus.
+        moderation.show(admin.getId(), comment.id(), null);
+        assertThat(moderation.get(comment.id()).openReports()).isZero();
+        assertThat(moderation.reports(comment.id())).hasSize(2).allMatch(r -> r.resolvedAt() != null);
+        report(a, comment);
+        report(b, comment);
+        assertThat(thread(a, newsId)).hasSize(1);
+    }
+
+    @Test
+    void reportsCanBeDismissedAndAThresholdOfZeroNeverHides() {
+        threshold(0);
+        Long newsId = news(true);
+        Comment comment = post(data.player(), newsId, "Rien de grave");
+        report(data.player(), comment);
+        report(data.player(), comment);
+        assertThat(moderation.get(comment.id()).status()).isEqualTo(CommentStatus.VISIBLE);
+        assertThat(moderation.dismissReports(admin.getId(), comment.id()).openReports()).isZero();
+
+        // Une actualite supprimee emporte aussi les signalements.
+        newsService.delete(admin.getId(), newsId);
+        assertApiError(ErrorCode.RESOURCE_NOT_FOUND, () -> moderation.get(comment.id()));
+    }
+
+    @Test
+    void whatCannotBeReported() {
+        Long newsId = news(true);
+        User author = data.player();
+        Comment own = post(author, newsId, "Le mien");
+        assertApiError(ErrorCode.COMMUNITY_COMMENT_INVALID, () -> report(author, own));
+        moderation.postOfficial(admin.getId(), TargetType.NEWS, newsId, "Officiel", null, true);
+        Comment official = thread(author, newsId).get(0);
+        assertApiError(ErrorCode.COMMUNITY_COMMENT_INVALID, () -> report(author, official));
+    }
+
+    @Test
+    void aBannedWordSendsTheCommentToValidation() {
+        bannedWords.add(admin.getId(), "Zoukoutapé");
+        assertApiError(ErrorCode.SETTING_INVALID, () -> bannedWords.add(admin.getId(), "ZOUKOUTAPE"));
+        Long newsId = news(true);
+        User author = data.player();
+        User other = data.player();
+
+        Comment pending = post(author, newsId, "Espece de ZOUKOUTAPE!");
+        assertThat(pending.status()).isEqualTo(CommentStatus.PENDING);
+        assertThat(thread(other, newsId)).isEmpty();
+        assertThat(moderation.get(pending.id()).moderationNote()).contains("Zoukoutap");
+        // Corrige par son auteur : toujours au staff de valider.
+        assertThat(community.edit(author.getId(), pending.id(), "Bonjour").status()).isEqualTo(CommentStatus.PENDING);
+        moderation.show(admin.getId(), pending.id(), null);
+        assertThat(thread(other, newsId)).hasSize(1);
+
+        // Mots entiers seulement ; ajoute en modifiant, le mot renvoie en validation.
+        Comment clean = post(author, newsId, "Les zoukoutapettes");
+        assertThat(clean.status()).isEqualTo(CommentStatus.VISIBLE);
+        assertThat(community.edit(author.getId(), clean.id(), "zoukoutape").status()).isEqualTo(CommentStatus.PENDING);
+
+        bannedWords.list().forEach(w -> bannedWords.remove(admin.getId(), w.id()));
+        assertThat(post(author, newsId, "zoukoutape").status()).isEqualTo(CommentStatus.VISIBLE);
+    }
+
     @Test
     void moderatorsModerateButOnlyAdminsChangeTheSettings() throws Exception {
         User moderator = data.moderator();
@@ -296,6 +389,12 @@ class CommunityTest extends IntegrationTest {
                 .andExpect(status().isOk());
         mvc.perform(put("/api/admin/community/settings").header("Authorization", token)
                         .contentType(MediaType.APPLICATION_JSON).content("{\"enabled\": false}"))
+                .andExpect(status().isForbidden());
+
+        mvc.perform(get("/api/admin/community/banned-words").header("Authorization", token))
+                .andExpect(status().isOk());
+        mvc.perform(MockMvcRequestBuilders.post("/api/admin/community/banned-words").header("Authorization", token)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"word\": \"test\"}"))
                 .andExpect(status().isForbidden());
 
         String player = "Bearer " + jwtService.generateAccessToken(userRepository.findById(data.player().getId()).orElseThrow());

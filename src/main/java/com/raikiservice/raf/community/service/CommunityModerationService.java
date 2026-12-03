@@ -15,6 +15,7 @@ import com.raikiservice.raf.common.web.SearchTerms;
 import com.raikiservice.raf.community.web.dto.CommunityDtos.AdminComment;
 import com.raikiservice.raf.community.web.dto.CommunityDtos.Ban;
 import com.raikiservice.raf.community.web.dto.CommunityDtos.BanRequest;
+import com.raikiservice.raf.community.web.dto.CommunityDtos.Report;
 import com.raikiservice.raf.community.web.dto.CommunityDtos.TargetState;
 import com.raikiservice.raf.community.web.dto.CommunityDtos.TargetStateRequest;
 
@@ -57,7 +58,8 @@ public class CommunityModerationService {
                    (SELECT COUNT(*) FROM community_likes l WHERE l.target_type = 'COMMENT' AND l.target_id = c.id) AS like_count,
                    (SELECT COUNT(*) FROM community_comments r WHERE r.parent_id = c.id AND r.status = 'VISIBLE') AS reply_count,
                    EXISTS (SELECT 1 FROM community_bans b WHERE b.user_id = c.user_id
-                           AND (b.until IS NULL OR b.until > ?)) AS author_banned
+                           AND (b.until IS NULL OR b.until > ?)) AS author_banned,
+                   (SELECT COUNT(*) FROM community_reports rp WHERE rp.comment_id = c.id AND rp.resolved_at IS NULL) AS open_reports
             FROM community_comments c
             JOIN users u ON u.id = c.user_id
             LEFT JOIN users m ON m.id = c.moderated_by_id
@@ -65,11 +67,11 @@ public class CommunityModerationService {
 
     /**
      * Commentaires, du plus recent au plus ancien. Criteres facultatifs : etat, type et
-     * element, auteur, recherche dans le texte ou le nom de l'auteur.
+     * element, auteur, signalements a traiter, recherche dans le texte ou le nom de l'auteur.
      */
     @Transactional(readOnly = true)
     public Page<AdminComment> list(CommentStatus status, TargetType type, Long targetId, Long userId, String query,
-            Pageable pageable) {
+            boolean reportedOnly, Pageable pageable) {
         StringBuilder where = new StringBuilder(" WHERE 1 = 1");
         List<Object> args = new ArrayList<>();
         if (status != null) {
@@ -87,6 +89,10 @@ public class CommunityModerationService {
         if (userId != null) {
             where.append(" AND c.user_id = ?");
             args.add(userId);
+        }
+        if (reportedOnly) {
+            where.append(" AND EXISTS (SELECT 1 FROM community_reports rp WHERE rp.comment_id = c.id"
+                    + " AND rp.resolved_at IS NULL)");
         }
         String term = SearchTerms.contains(query);
         if (term != null) {
@@ -142,6 +148,7 @@ public class CommunityModerationService {
                        moderated_by_id = ?, moderated_at = ?, moderation_note = ?, updated_at = ?
                 WHERE id = ?
                 """, status.name(), status.name(), actorId, now, blankToNull(note), now, id);
+        community.resolveReports(id, actorId);
         auditService.record(actorId, action, "Comment", String.valueOf(id), comment.status().name(),
                 status.name() + (blankToNull(note) == null ? "" : " : " + note.strip()));
         return get(id);
@@ -192,8 +199,38 @@ public class CommunityModerationService {
                 UPDATE community_comments SET status = 'DELETED', pinned = FALSE, moderated_by_id = ?,
                        moderated_at = ?, updated_at = ? WHERE id = ?
                 """, actorId, now, now, id);
+        community.resolveReports(id, actorId);
         auditService.record(actorId, "COMMENT_DELETED", "Comment", String.valueOf(id), comment.status().name(),
                 abbreviate(comment.body()));
+    }
+
+    // --- Signalements -------------------------------------------------------------
+
+    /** Signalements d'un commentaire, les plus recents d'abord, traites compris. */
+    @Transactional(readOnly = true)
+    public List<Report> reports(Long commentId) {
+        get(commentId);
+        return jdbc.query("""
+                SELECT r.id, r.user_id, r.reason, r.details, r.created_at, r.resolved_at, u.first_name, u.last_name
+                FROM community_reports r JOIN users u ON u.id = r.user_id
+                WHERE r.comment_id = ? ORDER BY r.created_at DESC, r.id DESC
+                """, (rs, n) -> new Report(rs.getLong("id"), rs.getLong("user_id"),
+                        fullName(rs.getString("first_name"), rs.getString("last_name")),
+                        ReportReason.valueOf(rs.getString("reason")), rs.getString("details"),
+                        CommunityService.instant(rs, "created_at"), CommunityService.instant(rs, "resolved_at")),
+                commentId);
+    }
+
+    /** Signalements sans suite : clos, le commentaire ne change pas d'etat. */
+    @Transactional
+    public AdminComment dismissReports(Long actorId, Long commentId) {
+        get(commentId);
+        int closed = community.resolveReports(commentId, actorId);
+        if (closed > 0) {
+            auditService.record(actorId, "COMMENT_REPORTS_DISMISSED", "Comment", String.valueOf(commentId), null,
+                    closed + " signalement(s)");
+        }
+        return get(commentId);
     }
 
     // --- Etat d'un element -------------------------------------------------------
@@ -231,6 +268,10 @@ public class CommunityModerationService {
     /** Element supprime (actualite...) : ses commentaires et likes partent avec lui. */
     @Transactional
     public void purgeTarget(TargetType type, Long targetId) {
+        jdbc.update("""
+                DELETE r FROM community_reports r JOIN community_comments c ON r.comment_id = c.id
+                WHERE c.target_type = ? AND c.target_id = ?
+                """, type.name(), targetId);
         jdbc.update("""
                 DELETE l FROM community_likes l JOIN community_comments c ON l.target_type = 'COMMENT' AND l.target_id = c.id
                 WHERE c.target_type = ? AND c.target_id = ?
@@ -314,7 +355,8 @@ public class CommunityModerationService {
                 rs.getBoolean("pinned"), CommunityService.instant(rs, "edited_at"),
                 CommunityService.instant(rs, "created_at"), rs.getLong("like_count"), rs.getLong("reply_count"),
                 fullName(rs.getString("m_first"), rs.getString("m_last")), CommunityService.instant(rs, "moderated_at"),
-                rs.getString("moderation_note"), rs.getBoolean("author_banned"));
+                rs.getString("moderation_note"), rs.getBoolean("author_banned"),
+                rs.getLong("open_reports"));
     }
 
     private static String fullName(String first, String last) {
