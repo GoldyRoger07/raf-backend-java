@@ -29,6 +29,7 @@ import com.raikiservice.raf.support.IntegrationTest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -52,6 +53,7 @@ class CommunityTest extends IntegrationTest {
     @Autowired private UserRepository userRepository;
     @Autowired private JwtService jwtService;
     @Autowired private MockMvc mvc;
+    @Autowired private JdbcTemplate jdbc;
 
     private User admin;
 
@@ -400,5 +402,67 @@ class CommunityTest extends IntegrationTest {
         String player = "Bearer " + jwtService.generateAccessToken(userRepository.findById(data.player().getId()).orElseThrow());
         mvc.perform(get("/api/admin/community/comments").header("Authorization", player))
                 .andExpect(status().isForbidden());
+    }
+
+    // --- Etape 3 : notifications --------------------------------------------------
+
+    /** Notifications d'un type (titre, corps), les plus recentes d'abord. */
+    private List<Map<String, Object>> notes(User user, String type) {
+        return jdbc.queryForList("SELECT id, title, body, read_at FROM notifications WHERE user_id = ? AND type = ? "
+                + "ORDER BY id DESC", user.getId(), type);
+    }
+
+    @Test
+    void aReplyNotifiesTheAuthorButNotHimself() throws Exception {
+        Long newsId = news(true);
+        User author = data.player();
+        User friend = data.player();
+        Comment root = post(author, newsId, "Super nouvelle");
+
+        community.post(author.getId(), TargetType.NEWS, newsId, "Je me reponds", root.id());
+        community.post(friend.getId(), TargetType.NEWS, newsId, "Tout a fait d'accord", root.id());
+        moderation.postOfficial(admin.getId(), TargetType.NEWS, newsId, "Merci !", root.id(), false);
+
+        eventually(() -> assertThat(notes(author, "COMMENT_REPLY")).extracting(n -> (String) n.get("title"))
+                .containsExactly("L'equipe RAF vous a repondu", friend.getFirstName() + " "
+                        + friend.getLastName().substring(0, 1).toUpperCase() + ". vous a repondu"));
+        assertThat(notes(friend, "COMMENT_REPLY")).isEmpty();
+    }
+
+    @Test
+    void likesAreGroupedInOneUnreadNotification() throws Exception {
+        Long newsId = news(true);
+        User author = data.player();
+        Comment comment = post(author, newsId, "A aimer");
+        User first = data.player();
+        community.likeComment(author.getId(), comment.id(), true);
+        community.likeComment(first.getId(), comment.id(), true);
+        eventually(() -> assertThat(notes(author, "COMMENT_LIKES")).hasSize(1));
+
+        community.likeComment(data.player().getId(), comment.id(), true);
+        User third = data.player();
+        community.likeComment(third.getId(), comment.id(), true);
+        eventually(() -> assertThat(notes(author, "COMMENT_LIKES")).singleElement()
+                .satisfies(n -> assertThat((String) n.get("title"))
+                        .startsWith(third.getFirstName()).endsWith("et 2 autres personnes aiment votre commentaire")));
+
+        // Lue : le like suivant cree une nouvelle notification.
+        jdbc.update("UPDATE notifications SET read_at = NOW(6) WHERE user_id = ?", author.getId());
+        community.likeComment(data.player().getId(), comment.id(), true);
+        eventually(() -> assertThat(notes(author, "COMMENT_LIKES")).hasSize(2));
+    }
+
+    @Test
+    void hidingAndBanningNotifyThePlayer() throws Exception {
+        Long newsId = news(true);
+        User author = data.player();
+        Comment comment = post(author, newsId, "Un commentaire limite");
+
+        moderation.hide(admin.getId(), comment.id(), "Hors sujet");
+        moderation.ban(admin.getId(), author.getId(), new BanRequest(null, "Recidive"));
+
+        eventually(() -> assertThat(notes(author, "COMMENT_MODERATION")).extracting(n -> (String) n.get("body"))
+                .anyMatch(body -> body.contains("masque") && body.contains("Hors sujet"))
+                .anyMatch(body -> body.contains("definitivement") && body.contains("Recidive")));
     }
 }

@@ -42,6 +42,7 @@ public class CommunityModerationService {
     private final JdbcTemplate jdbc;
     private final CommunityService community;
     private final AuditService auditService;
+    private final CommunityNotifier notifier;
 
     // --- File de moderation -------------------------------------------------------
 
@@ -151,6 +152,12 @@ public class CommunityModerationService {
         community.resolveReports(id, actorId);
         auditService.record(actorId, action, "Comment", String.valueOf(id), comment.status().name(),
                 status.name() + (blankToNull(note) == null ? "" : " : " + note.strip()));
+        if (status == CommentStatus.HIDDEN && comment.status() != CommentStatus.HIDDEN) {
+            notifier.hidden(id, note);
+        } else if (status == CommentStatus.VISIBLE && comment.status() == CommentStatus.PENDING) {
+            // Reponse en attente (mot interdit) validee : l'auteur du commentaire principal l'apprend maintenant.
+            notifier.replied(id);
+        }
         return get(id);
     }
 
@@ -187,6 +194,7 @@ public class CommunityModerationService {
                 pinned && parentId == null);
         auditService.record(actorId, "COMMENT_OFFICIAL_POSTED", "Comment", String.valueOf(id), null,
                 type + " " + targetId);
+        notifier.replied(id);
         return get(id);
     }
 
@@ -320,6 +328,7 @@ public class CommunityModerationService {
                 ON DUPLICATE KEY UPDATE until = VALUES(until), reason = VALUES(reason),
                                         created_by_id = VALUES(created_by_id), created_at = VALUES(created_at)
                 """, userId, until, blankToNull(request.reason()), actorId, Timestamp.from(now));
+        notifier.banned(userId, until == null ? null : until.toInstant(), request.reason());
         auditService.record(actorId, "COMMUNITY_USER_BANNED", "User", String.valueOf(userId), null,
                 (request.days() == null ? "definitive" : request.days() + " jour(s)")
                         + (blankToNull(request.reason()) == null ? "" : " : " + request.reason().strip()));

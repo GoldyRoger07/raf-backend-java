@@ -21,6 +21,10 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
 
     long countByUserIdAndReadAtIsNull(Long userId);
 
+    /** Derniere notification non lue d'un groupe, a mettre a jour. */
+    java.util.Optional<Notification> findFirstByUserIdAndGroupKeyAndReadAtIsNullOrderByIdDesc(Long userId,
+            String groupKey);
+
     /** Filtre sur le proprietaire : un joueur ne marque que ses propres notifications. */
     @Modifying
     @Query("update Notification n set n.readAt = :now "

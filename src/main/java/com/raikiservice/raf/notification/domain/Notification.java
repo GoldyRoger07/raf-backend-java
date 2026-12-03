@@ -36,6 +36,10 @@ public class Notification extends BaseEntity {
     @Column(length = 2000)
     private String data;
 
+    /** Regroupement (voir NotificationMessage#groupKey) ; null : notification seule. */
+    @Column(name = "group_key", length = 80)
+    private String groupKey;
+
     @Column(name = "read_at")
     private Instant readAt;
 

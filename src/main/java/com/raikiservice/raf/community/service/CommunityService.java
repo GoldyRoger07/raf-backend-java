@@ -70,6 +70,7 @@ public class CommunityService {
     private final QuizRepository quizRepository;
     private final QuizAccess quizAccess;
     private final UserRepository userRepository;
+    private final CommunityNotifier notifier;
 
     // --- Etat d'un element --------------------------------------------------------
 
@@ -140,21 +141,27 @@ public class CommunityService {
         if (!settings.likesOpen(comment.targetType()) || !targetRow(comment.targetType(), comment.targetId()).likesEnabled()) {
             throw new ApiException(ErrorCode.COMMUNITY_LIKES_CLOSED);
         }
-        toggleLike(userId, TargetType.COMMENT, commentId, on);
+        if (toggleLike(userId, TargetType.COMMENT, commentId, on)) {
+            notifier.liked(commentId, userId);
+        }
         return new LikeState(likeCount(TargetType.COMMENT, commentId), on);
     }
 
-    private void toggleLike(Long userId, TargetType type, Long targetId, boolean on) {
+    /** @return vrai si un nouveau « j'aime » vient d'etre ajoute */
+    private boolean toggleLike(Long userId, TargetType type, Long targetId, boolean on) {
         if (on) {
             try {
                 jdbc.update("INSERT INTO community_likes (target_type, target_id, user_id, created_at) VALUES (?, ?, ?, ?)",
                         type.name(), targetId, userId, Timestamp.from(Instant.now()));
+                return true;
             } catch (DuplicateKeyException alreadyLiked) {
                 // Double clic : deja aime, rien a faire.
+                return false;
             }
         } else {
             jdbc.update("DELETE FROM community_likes WHERE target_type = ? AND target_id = ? AND user_id = ?",
                     type.name(), targetId, userId);
+            return false;
         }
     }
 
@@ -218,6 +225,7 @@ public class CommunityService {
         Long id = insert(type, targetId, parentId, userId, body,
                 banned.isPresent() ? CommentStatus.PENDING : CommentStatus.VISIBLE, false, false);
         banned.ifPresent(word -> noteBannedWord(id, word));
+        notifier.replied(id);
         log.info("Commentaire {} du joueur {} sur {} {}", id, userId, type, targetId);
         return comment(userId, id);
     }
@@ -306,6 +314,7 @@ public class CommunityService {
                     """, now, "Masque automatiquement : " + open + " signalement(s)", now, commentId);
             auditService.record(null, "COMMENT_AUTO_HIDDEN", "Comment", String.valueOf(commentId), "VISIBLE",
                     open + " signalement(s)");
+            notifier.hidden(commentId, "signale par plusieurs joueurs, en attente de verification");
         }
     }
 

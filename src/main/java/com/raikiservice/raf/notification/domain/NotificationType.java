@@ -46,6 +46,12 @@ public enum NotificationType {
      */
     ANNOUNCEMENT("Annonces de l'equipe RAF",
             EnumSet.of(NotificationChannel.EMAIL, NotificationChannel.PUSH)),
+    /** Commentaires : quelqu'un a repondu a mon commentaire. */
+    COMMENT_REPLY("Reponse a mon commentaire", EnumSet.of(NotificationChannel.PUSH)),
+    /** Commentaires : « j'aime » regroupes, une notification non lue par commentaire. */
+    COMMENT_LIKES("J'aime sur mes commentaires", EnumSet.of(NotificationChannel.PUSH)),
+    /** Commentaires : masque par la moderation, ou interdiction de commenter. */
+    COMMENT_MODERATION("Moderation de mes commentaires", EnumSet.of(NotificationChannel.PUSH)),
     /** Reserve aux administrateurs. */
     ADMIN_RECONCILIATION_ALERT("Alerte du rapprochement comptable",
             EnumSet.of(NotificationChannel.EMAIL)),

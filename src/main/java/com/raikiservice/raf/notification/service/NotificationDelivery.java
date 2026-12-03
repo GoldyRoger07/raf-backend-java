@@ -1,5 +1,6 @@
 package com.raikiservice.raf.notification.service;
 
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -21,6 +22,7 @@ import com.raikiservice.raf.notification.service.NotificationMessage.Delivery;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 
@@ -44,6 +46,7 @@ public class NotificationDelivery {
     private final PushSender pushSender;
     private final ObjectMapper objectMapper;
     private final AppProperties appProperties;
+    private final JdbcTemplate jdbc;
 
     public void deliver(Delivery delivery) {
         deliver(delivery, DeliveryOptions.PREFERENCES);
@@ -63,7 +66,22 @@ public class NotificationDelivery {
             return DeliveryResult.SKIPPED;
         }
 
+        // Groupe deja signale et pas encore lu : mise a jour discrete, remontee en tete.
+        if (message.groupKey() != null) {
+            Notification grouped = notificationRepository
+                    .findFirstByUserIdAndGroupKeyAndReadAtIsNullOrderByIdDesc(userId, message.groupKey())
+                    .orElse(null);
+            if (grouped != null) {
+                jdbc.update("UPDATE notifications SET title = ?, body = ?, data = ?, created_at = ? WHERE id = ?",
+                        message.title(), message.body(), message.data().isEmpty() ? null
+                                : objectMapper.writeValueAsString(message.data()),
+                        Timestamp.from(Instant.now()), grouped.getId());
+                return new DeliveryResult(grouped.getId(), false, false);
+            }
+        }
+
         Notification notification = new Notification();
+        notification.setGroupKey(message.groupKey());
         notification.setUserId(userId);
         notification.setType(message.type());
         notification.setTitle(message.title());
