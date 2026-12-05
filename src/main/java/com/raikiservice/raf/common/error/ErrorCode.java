@@ -136,13 +136,15 @@ public enum ErrorCode {
     GAME_TIME_EXPIRED(HttpStatus.CONFLICT, "Le temps imparti pour cette partie est ecoule."),
     GAME_WRONG_MODE(HttpStatus.CONFLICT,
             "Cette action ne correspond pas au deroulement de cette partie."),
+    /** Limite de parties du jour atteinte sur ce sujet (nom historique : une seule partie par jour). */
     SOLO_ALREADY_PLAYED_TODAY(HttpStatus.CONFLICT,
-            "Vous avez deja joue ce sujet aujourd'hui. Revenez demain ou choisissez un autre sujet."),
+            "Vous avez joue toutes vos parties du jour sur ce sujet. Revenez demain ou choisissez un autre sujet."),
     SOLO_DEVICE_ALREADY_PLAYED_TODAY(HttpStatus.CONFLICT,
-            "Ce sujet a deja ete joue aujourd'hui sur cet appareil. Revenez demain ou choisissez un autre sujet."),
-    SOLO_LINKED_ACCOUNT_ALREADY_PLAYED_TODAY(HttpStatus.CONFLICT,
-            "Ce sujet a deja ete joue aujourd'hui depuis un autre compte utilise sur cet appareil. "
+            "Toutes les parties du jour sur ce sujet ont ete jouees sur cet appareil. "
                     + "Revenez demain ou choisissez un autre sujet."),
+    SOLO_LINKED_ACCOUNT_ALREADY_PLAYED_TODAY(HttpStatus.CONFLICT,
+            "Toutes les parties du jour sur ce sujet ont ete jouees, en comptant un autre compte utilise sur "
+                    + "cet appareil. Revenez demain ou choisissez un autre sujet."),
     SOLO_TERMS_CHANGED(HttpStatus.CONFLICT,
             "Les regles de ce quiz viennent de changer : verifie les nouvelles regles avant de jouer."),
     SOLO_TERMS_UNPROFITABLE(HttpStatus.CONFLICT,

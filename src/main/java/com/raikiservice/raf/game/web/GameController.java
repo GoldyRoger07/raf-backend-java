@@ -76,9 +76,20 @@ public class GameController {
     }
 
     @GetMapping("/solo/played-today")
-    @Operation(summary = "Sujets deja joues en solo aujourd'hui (une partie par sujet et par jour)")
-    public List<Long> soloSubjectsPlayedToday(@AuthenticationPrincipal UserPrincipal player) {
-        return gameService.soloSubjectsPlayedToday(player.getId());
+    @Operation(summary = "Anciennes versions de l'app : sujets dont la limite globale du jour est atteinte",
+            description = "Remplace par /solo/plays-today, qui donne le nombre de parties par sujet.")
+    public List<Long> soloSubjectsPlayedToday(@AuthenticationPrincipal UserPrincipal player,
+            HttpServletRequest http) {
+        return gameService.soloSubjectsPlayedToday(player.getId(), RequestContext.deviceId(http));
+    }
+
+    @GetMapping("/solo/plays-today")
+    @Operation(summary = "Parties solo jouees aujourd'hui, sujet par sujet",
+            description = "Comptees comme pour la limite du jour : le joueur, ses comptes lies et cet appareil. "
+                    + "Parties restantes d'un quiz = soloDailyPlays du quiz (0 = illimite) moins played.")
+    public List<GameService.SubjectPlays> soloPlaysToday(@AuthenticationPrincipal UserPrincipal player,
+            HttpServletRequest http) {
+        return gameService.soloPlaysToday(player.getId(), RequestContext.deviceId(http));
     }
 
     @GetMapping("/solo/first-game-offer")

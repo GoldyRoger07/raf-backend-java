@@ -134,6 +134,13 @@ public class Quiz extends AuditableEntity {
     private Integer soloCashbackPercent;
 
     /**
+     * SOLO : parties par joueur, par sujet et par jour (SoloDailyPlaysService). Null :
+     * valeur globale de l'ecran App joueur ; 0 : illimite ; sinon la limite du quiz.
+     */
+    @Column(name = "solo_daily_plays")
+    private Integer soloDailyPlays;
+
+    /**
      * SOLO : anti-fraude pour tous les joueurs (hors staff) de ce quiz (AntiFraudService).
      * S'ajoute a la liste et a l'interrupteur « pour tous » (OU) : decoche, les joueurs de
      * la liste restent vises. Decoche par defaut, reglable a tout moment.

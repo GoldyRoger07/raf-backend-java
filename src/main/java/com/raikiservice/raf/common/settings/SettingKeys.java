@@ -79,6 +79,11 @@ public final class SettingKeys {
     public static final String APP_SOLO_BREAKER_WINDOW_GAMES = "app.solo_breaker.window_games";
     public static final String APP_SOLO_BREAKER_MIN_GAMES = "app.solo_breaker.min_games";
     public static final String APP_SOLO_BREAKER_MAX_PAYOUT_PERCENT = "app.solo_breaker.max_payout_percent";
+    /**
+     * Solo : parties par joueur, par sujet et par jour (SoloDailyPlaysService), 1 par
+     * defaut, 0 = illimite. Un quiz peut avoir sa propre valeur.
+     */
+    public static final String APP_SOLO_DAILY_PLAYS = "app.solo.daily_plays";
     /** Entrainement gratuit : parties par jour et par joueur (PracticeService), 3 par defaut. */
     public static final String APP_PRACTICE_DAILY_LIMIT = "app.practice.daily_limit";
     /**

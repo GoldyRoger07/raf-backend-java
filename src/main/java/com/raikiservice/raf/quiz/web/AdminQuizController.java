@@ -16,6 +16,7 @@ import com.raikiservice.raf.quiz.service.SoloQuizStatsService;
 import com.raikiservice.raf.quiz.service.VoteService;
 import com.raikiservice.raf.quiz.web.dto.AntiFraudFlagDto;
 import com.raikiservice.raf.quiz.web.dto.CashbackPercentDto;
+import com.raikiservice.raf.quiz.web.dto.SoloDailyPlaysDto;
 import com.raikiservice.raf.quiz.web.dto.CancelQuizDto;
 import com.raikiservice.raf.quiz.web.dto.DifficultyMixDto;
 import com.raikiservice.raf.quiz.web.dto.QuizDto;
@@ -227,6 +228,17 @@ public class AdminQuizController {
     public QuizResponse setCashback(@AuthenticationPrincipal UserPrincipal admin, @PathVariable Long id,
             @Valid @RequestBody CashbackPercentDto request) {
         quizService.setCashbackPercent(admin.getId(), id, request.percent());
+        return quizService.view(id);
+    }
+
+    @PostMapping("/{id}/daily-plays")
+    @Operation(summary = "Solo : parties par joueur, par sujet et par jour sur ce quiz",
+            description = "plays : null pour la valeur globale (ecran App joueur), 0 pour illimite, 1 a 100 pour "
+                    + "une limite propre. Partagee par les comptes lies et l'appareil. Modifiable a tout moment : "
+                    + "lue au lancement de chaque partie.")
+    public QuizResponse setDailyPlays(@AuthenticationPrincipal UserPrincipal admin, @PathVariable Long id,
+            @Valid @RequestBody SoloDailyPlaysDto request) {
+        quizService.setSoloDailyPlays(admin.getId(), id, request.plays());
         return quizService.view(id);
     }
 

@@ -88,7 +88,17 @@ public record QuizResponse(
          * SOLO : % du prix d'entree rendu en credits pour une seule erreur, tel qu'il s'applique
          * (reglages globaux compris) ; null sans cashback. Affiche au joueur.
          */
-        Integer cashbackPercent) {
+        Integer cashbackPercent,
+        /**
+         * SOLO, back-office seulement : reglage du quiz pour les parties par jour ; null = valeur
+         * globale, 0 = illimite, sinon limite propre.
+         */
+        Integer soloDailyPlaysSetting,
+        /**
+         * SOLO : parties par sujet et par jour telles qu'elles s'appliquent au joueur (valeur
+         * globale et profil fraudeur compris) ; 0 = illimite, null hors solo.
+         */
+        Integer soloDailyPlays) {
 
     /** Montant par joueur de la tranche, en HTG. */
     public record RewardView(int rankFrom, int rankTo, long amountHtg,
@@ -100,7 +110,8 @@ public record QuizResponse(
     }
 
     public static QuizResponse from(Quiz quiz, List<QuizReward> rewards, List<QuizTopic> topics,
-            long playersRegistered, long ticketsSold, long poolSize, long htgRate, Integer cashbackPercent) {
+            long playersRegistered, long ticketsSold, long poolSize, long htgRate, Integer cashbackPercent,
+            Integer soloDailyPlays) {
 
         return new QuizResponse(
                 quiz.getId(),
@@ -160,7 +171,9 @@ public record QuizResponse(
                 quiz.getGameMode() == GameMode.SOLO ? quiz.isAntiFraud() : null,
                 quiz.getBreakerTrippedAt(),
                 quiz.getSoloCashbackPercent(),
-                cashbackPercent);
+                cashbackPercent,
+                quiz.getGameMode() == GameMode.SOLO ? quiz.getSoloDailyPlays() : null,
+                soloDailyPlays);
     }
 
     /**
@@ -168,7 +181,8 @@ public record QuizResponse(
      * nulls etant omis du JSON, le champ disparait.
      */
     public QuizResponse forPlayers() {
-        if (antiFraud == null && breakerTrippedAt == null && soloCashbackPercent == null) {
+        if (antiFraud == null && breakerTrippedAt == null && soloCashbackPercent == null
+                && soloDailyPlaysSetting == null) {
             return this;
         }
         return new QuizResponse(id, title, slug, description, themeLabel, bannerUrl, bannerMediaId, status,
@@ -178,12 +192,12 @@ public record QuizResponse(
                 perfectCooldownMinutes, difficultyMix, minScoreThreshold, closingCountdownMinutes,
                 startDelayMinutes, voteOpensAt, voteClosesAt, voteOpen, thresholdReachedAt, scheduledStartAt,
                 startedAt, endsAt, finishedAt, cancellationReason, playersRegistered, ticketsSold, poolSize,
-                rewards, topics, null, null, null, cashbackPercent);
+                rewards, topics, null, null, null, cashbackPercent, null, soloDailyPlays);
     }
 
     /**
      * Le quiz tel qu'un joueur suspecte de fraude le joue en solo : prix, secondes par
-     * question et nombre de questions de son profil (FraudProfileService). Ce sont les
+     * question, nombre de questions et parties par jour de son profil (FraudProfileService). Ce sont les
      * valeurs encaissees et jouees ; le gain du sans-faute ne change pas. Pas de cashback.
      */
     public QuizResponse adjustedFor(SoloAdjustment adjustment) {
@@ -241,6 +255,8 @@ public record QuizResponse(
                 breakerTrippedAt,
                 soloCashbackPercent,
                 // Joueur sous profil fraudeur : pas de cashback, donc pas de badge.
-                null);
+                null,
+                soloDailyPlaysSetting,
+                soloDailyPlays == null ? null : adjustment.dailyPlays(soloDailyPlays));
     }
 }

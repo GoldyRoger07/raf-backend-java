@@ -44,9 +44,17 @@ public interface GameSessionRepository extends JpaRepository<GameSession, Long> 
 
     List<GameSession> findByQuizIdAndUserIdOrderByStartedAtDesc(Long quizId, Long userId);
 
-    boolean existsByUserIdAndCategoryIdAndSoloDay(Long userId, Long categoryId, LocalDate soloDay);
+    /** Dernier numero de partie solo du joueur sur ce sujet ce jour-la (vide : aucune partie). */
+    @Query("select max(s.soloPlayNo) from GameSession s where s.user.id = :userId "
+            + "and s.categoryId = :categoryId and s.soloDay = :day")
+    Optional<Integer> lastSoloPlayNo(@Param("userId") Long userId, @Param("categoryId") Long categoryId,
+            @Param("day") LocalDate day);
 
-    boolean existsByDeviceIdAndCategoryIdAndSoloDay(String deviceId, Long categoryId, LocalDate soloDay);
+    /** Dernier numero de partie solo de l'appareil sur ce sujet ce jour-la, tous comptes confondus. */
+    @Query("select max(s.soloDevicePlayNo) from GameSession s where s.deviceId = :deviceId "
+            + "and s.categoryId = :categoryId and s.soloDay = :day")
+    Optional<Integer> lastSoloDevicePlayNo(@Param("deviceId") String deviceId,
+            @Param("categoryId") Long categoryId, @Param("day") LocalDate day);
 
     boolean existsByQuizIdAndUserId(Long quizId, Long userId);
 
@@ -69,10 +77,6 @@ public interface GameSessionRepository extends JpaRepository<GameSession, Long> 
     Optional<GameSession> findByEntryTransactionId(Long entryTransactionId);
 
     Optional<GameSession> findByPrizeTransactionId(Long prizeTransactionId);
-
-    @Query("select s.categoryId from GameSession s where s.user.id = :userId "
-            + "and s.soloDay = :day")
-    List<Long> findSoloCategoryIds(@Param("userId") Long userId, @Param("day") LocalDate day);
 
     Page<GameSession> findByQuizIdOrderByStartedAtDesc(Long quizId, Pageable pageable);
 

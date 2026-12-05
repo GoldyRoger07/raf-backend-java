@@ -56,11 +56,18 @@ public class SoloMasteryService {
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public List<Long> draw(Long userId, Long categoryId, List<Long> pool, int count, Random random) {
+        return draw(userId, categoryId, pool, count, random, List.of());
+    }
+
+    /**
+     * @param seenToday questions deja servies aujourd'hui sur ce sujet (partie abandonnee
+     *        comprise) : ecartees comme les questions jouees, et resservies en dernier
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public List<Long> draw(Long userId, Long categoryId, List<Long> pool, int count, Random random,
+            Collection<Long> seenToday) {
         // Plus anciennes d'abord : c'est l'ordre de purge.
-        List<Long> mastered = jdbc.queryForList(
-                "SELECT question_id FROM solo_mastered_questions "
-                        + "WHERE user_id = ? AND category_id = ? ORDER BY mastered_at, id",
-                Long.class, userId, categoryId);
+        List<Long> mastered = playedOldestFirst(userId, categoryId, seenToday);
 
         Set<Long> poolSet = new LinkedHashSet<>(pool);
         Set<Long> masteredSet = new HashSet<>(mastered);
@@ -106,6 +113,13 @@ public class SoloMasteryService {
     @Transactional(propagation = Propagation.MANDATORY)
     public List<Long> drawMixed(Long userId, Long categoryId, Map<Difficulty, List<Long>> pool,
             Map<Difficulty, Integer> targets, Random random) {
+        return drawMixed(userId, categoryId, pool, targets, random, List.of());
+    }
+
+    /** @param seenToday voir {@link #draw(Long, Long, List, int, Random, Collection)} */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public List<Long> drawMixed(Long userId, Long categoryId, Map<Difficulty, List<Long>> pool,
+            Map<Difficulty, Integer> targets, Random random, Collection<Long> seenToday) {
         Set<Long> masteredSet = new HashSet<>();
         Map<Difficulty, Deque<Long>> fresh = new EnumMap<>(Difficulty.class);
         Map<Difficulty, Deque<Long>> oldest = new EnumMap<>(Difficulty.class);
@@ -119,10 +133,7 @@ public class SoloMasteryService {
         }
 
         // Plus anciennes d'abord : c'est l'ordre de purge, niveau par niveau.
-        for (Long id : jdbc.queryForList(
-                "SELECT question_id FROM solo_mastered_questions "
-                        + "WHERE user_id = ? AND category_id = ? ORDER BY mastered_at, id",
-                Long.class, userId, categoryId)) {
+        for (Long id : playedOldestFirst(userId, categoryId, seenToday)) {
             masteredSet.add(id);
             Difficulty level = levelOf.get(id);
             if (level != null) {
@@ -161,6 +172,27 @@ public class SoloMasteryService {
         picked.addAll(evicted);
         Collections.shuffle(picked, random);
         return picked;
+    }
+
+    /**
+     * Questions deja jouees sur ce sujet, plus anciennes d'abord (ordre de purge), suivies
+     * de celles servies aujourd'hui mais pas encore inscrites (partie en cours ou
+     * abandonnee) : les dernieres a etre resservies.
+     */
+    private List<Long> playedOldestFirst(Long userId, Long categoryId, Collection<Long> seenToday) {
+        List<Long> played = new ArrayList<>(jdbc.queryForList(
+                "SELECT question_id FROM solo_mastered_questions "
+                        + "WHERE user_id = ? AND category_id = ? ORDER BY mastered_at, id",
+                Long.class, userId, categoryId));
+        if (!seenToday.isEmpty()) {
+            Set<Long> known = new HashSet<>(played);
+            for (Long id : new LinkedHashSet<>(seenToday)) {
+                if (known.add(id)) {
+                    played.add(id);
+                }
+            }
+        }
+        return played;
     }
 
     /** Deplace jusqu'a {@code count} elements de la tete de {@code from} vers {@code to}. */

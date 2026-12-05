@@ -18,7 +18,7 @@ Web Push VAPID, médias stockés sur le serveur (volume Docker servi par nginx).
 | Déroulement | Choisi **par quiz** : `BATCH` (tirage complet, soumission groupée) ou `SEQUENTIAL` (une question à la fois, chrono imposé par le serveur) — voir §4 |
 | Barème | Points fixes par bonne réponse, pas de malus |
 | Anti-triche | **Révélation différée** : questions envoyées sans corrigé, partie hors-ligne, score recalculé au submit. Après la clôture, le joueur voit seulement juste / fausse / sans réponse par question : jamais l'énoncé ni la bonne réponse (corrigé détaillé réservé au back-office) |
-| Modes de jeu | **En groupe** (`GROUP`) : tickets, classement, récompenses par rang. **Solo** (`SOLO`) : partie payée en crédits au lancement, prix fixe pour un sans-faute, une partie par sujet et par jour — voir §4.1 |
+| Modes de jeu | **En groupe** (`GROUP`) : tickets, classement, récompenses par rang. **Solo** (`SOLO`) : partie payée en crédits au lancement, prix fixe pour un sans-faute, un nombre réglable de parties par sujet et par jour — voir §4.1 |
 | Tickets | Mode En groupe uniquement. 1 ticket = 1 partie. Plafond **par joueur** et plafond **total** par quiz (null = illimité) |
 | Score retenu | Le **meilleur** score du joueur sur le quiz |
 | Départage | À score égal, le joueur ayant **démarré sa partie en premier** est prioritaire |
@@ -418,12 +418,22 @@ DRAFT ──publish──▶ RUNNING (vivier figé, ouvert en continu) ──clo
 - **Lancement** (`POST /api/game/start`, même endpoint qu'en groupe) : débit de
   `ticket_price_credits` sur le solde CREDIT (`SOLO_ENTRY`). Pas de ticket. Email
   vérifié exigé, comme à l'achat d'un ticket.
-- **Une partie par sujet et par jour** (jour civil d'Haïti), tous quiz solo
-  confondus. La clé d'idempotence du débit porte la règle
-  (`solo:{joueur}:{sujet}:{jour}`) : deux clics simultanés se sérialisent sur le
-  verrou du portefeuille et ne paient qu'une fois. La contrainte
-  `uk_game_sessions_solo_day` la double en base. Un rechargement reprend la
-  partie en cours. `GET /api/game/solo/played-today` liste les sujets déjà joués.
+- **Parties par sujet et par jour** (jour civil d'Haïti), tous quiz solo du
+  sujet confondus (V59, `SoloDailyPlaysService`) : valeur globale
+  `app.solo.daily_plays` (écran App joueur, 1 par défaut, 0 = illimité), limite
+  propre au quiz `quizzes.solo_daily_plays` (null = globale, 0 = illimité) et
+  plafond du profil fraudeur `fraud_profiles.solo_daily_plays` (la plus basse
+  l'emporte). La limite est partagée par le compte, ses comptes liés et
+  l'appareil du lancement. Chaque partie porte son numéro du jour
+  (`solo_play_no`, `solo_device_play_no`) ; la clé d'idempotence du débit aussi
+  (`solo:{joueur}:{sujet}:{jour}`, suivie de `:{n}` à partir de la 2e partie) :
+  deux clics simultanés se sérialisent sur le verrou du portefeuille et ne paient
+  qu'une fois. Les contraintes `uk_game_sessions_solo_play` et
+  `uk_game_sessions_solo_device_play` le doublent en base. Un rechargement reprend
+  la partie en cours. Le joueur qui rejoue un sujet reçoit d'abord des questions
+  qu'il n'a pas vues dans la journée. `GET /api/game/solo/plays-today` donne les
+  parties jouées par sujet ; `played-today` (anciennes versions de l'app) liste
+  les sujets dont la limite globale est atteinte.
 - **Sans-faute** = toutes les questions du tirage justes : le prix est versé
   aussitôt sur le solde WINNINGS (`PRIZE`, clé `solo-prize:session:{id}`). Le
   joueur sait s'il a gagné, pas quelle réponse était fausse : le corrigé reste
@@ -834,6 +844,8 @@ prix). Voir §4.1.
 | GET | `/api/categories?mode=` (GROUP ou SOLO) | joueur |
 | PATCH | `/api/categories/{id}/modes` | admin |
 | GET | `/api/game/solo/played-today` | joueur |
+| GET | `/api/game/solo/plays-today` | joueur |
+| POST | `/api/admin/quizzes/{id}/daily-plays` | admin |
 
 **Chrono par question (V10).** `V10__question_timer.sql` remplace
 `quizzes.game_duration_seconds` par `play_mode` + `question_duration_seconds`.

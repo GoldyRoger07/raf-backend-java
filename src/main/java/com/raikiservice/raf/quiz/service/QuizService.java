@@ -2,6 +2,7 @@ package com.raikiservice.raf.quiz.service;
 
 import com.raikiservice.raf.game.repository.GameSessionRepository;
 import com.raikiservice.raf.game.service.SoloCashbackService;
+import com.raikiservice.raf.game.service.SoloDailyPlaysService;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -87,6 +88,7 @@ public class QuizService {
     private final PlayerAppService playerAppService;
     private final SoloEconomicsService soloEconomicsService;
     private final SoloCashbackService soloCashbackService;
+    private final SoloDailyPlaysService soloDailyPlaysService;
 
     @Transactional(readOnly = true)
     public Quiz require(Long id) {
@@ -192,6 +194,33 @@ public class QuizService {
                     previous == null ? "global" : previous + " %", percent == null ? "global" : percent + " %");
         }
         return quiz;
+    }
+
+    /**
+     * Parties par joueur, par sujet et par jour d'un quiz solo (SoloDailyPlaysService),
+     * modifiable a tout moment : null = valeur globale, 0 = illimite, 1 a 100 = limite
+     * propre. Lu au lancement de chaque partie. Trace au journal d'audit.
+     */
+    @Transactional
+    public Quiz setSoloDailyPlays(Long actorId, Long quizId, Integer plays) {
+        if (plays != null && (plays < 0 || plays > 100)) {
+            throw new ApiException(ErrorCode.VALIDATION_ERROR,
+                    "Les parties par jour doivent etre entre 1 et 100, ou illimitees.");
+        }
+        Quiz quiz = quizRepository.findByIdForUpdate(quizId)
+                .orElseThrow(() -> ApiException.notFound("Quiz"));
+        assertMode(quiz, GameMode.SOLO);
+        Integer previous = quiz.getSoloDailyPlays();
+        if (!java.util.Objects.equals(previous, plays)) {
+            quiz.setSoloDailyPlays(plays);
+            auditService.record(actorId, "QUIZ_SOLO_DAILY_PLAYS_CHANGED", "Quiz", String.valueOf(quizId),
+                    describeDailyPlays(previous), describeDailyPlays(plays));
+        }
+        return quiz;
+    }
+
+    private static String describeDailyPlays(Integer plays) {
+        return plays == null ? "global" : plays == 0 ? "illimite" : plays + " par jour";
     }
 
     /**
@@ -422,6 +451,7 @@ public class QuizService {
         copy.setPerfectCooldownMinutes(source.getPerfectCooldownMinutes());
         copy.setAntiFraud(source.isAntiFraud());
         copy.setSoloCashbackPercent(source.getSoloCashbackPercent());
+        copy.setSoloDailyPlays(source.getSoloDailyPlays());
         copy.setDifficultyMix(source.getDifficultyMix());
         copy.setMinScoreThreshold(source.getMinScoreThreshold());
         copy.setClosingCountdownMinutes(source.getClosingCountdownMinutes());
@@ -905,7 +935,8 @@ public class QuizService {
                 ticketService.soldTickets(quiz),
                 quizQuestionPoolRepository.countByQuizId(quiz.getId()),
                 walletService.htgRate(),
-                soloCashbackService.effectivePercent(quiz));
+                soloCashbackService.effectivePercent(quiz),
+                quiz.getGameMode() == GameMode.SOLO ? soloDailyPlaysService.limitFor(quiz) : null);
     }
 
     @Transactional(readOnly = true)

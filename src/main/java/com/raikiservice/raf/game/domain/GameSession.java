@@ -64,11 +64,22 @@ public class GameSession {
     private Long categoryId;
 
     /**
-     * SOLO : jour civil (Haiti) du lancement. Avec le joueur et le sujet, il est
-     * unique en base : une partie par sujet et par jour.
+     * SOLO : jour civil (Haiti) du lancement. Le nombre de parties par sujet et par
+     * jour est limite (SoloDailyPlaysService).
      */
     @Column(name = "solo_day")
     private LocalDate soloDay;
+
+    /**
+     * SOLO : numero de la partie du joueur sur ce sujet ce jour-la (1, 2...). Unique en
+     * base avec le joueur, le sujet et le jour : deux lancements simultanes ne passent pas.
+     */
+    @Column(name = "solo_play_no")
+    private Integer soloPlayNo;
+
+    /** SOLO : meme numero, pour l'appareil du lancement (tous comptes confondus) ; null sans appareil. */
+    @Column(name = "solo_device_play_no")
+    private Integer soloDevicePlayNo;
 
     /** SOLO : prix de la partie, et son debit sur le solde CREDIT. */
     @Column(name = "entry_price_credits")

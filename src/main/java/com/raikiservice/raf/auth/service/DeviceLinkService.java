@@ -94,25 +94,55 @@ public class DeviceLinkService {
     }
 
     /**
-     * Un autre compte du groupe du joueur (lies par appareil, jusqu'a
-     * {@link #SOLO_LINK_DEPTH} niveaux) a-t-il deja joue ce sujet en solo ce jour-la ?
-     * Les parties de test n'ont pas de jour solo et ne comptent pas.
+     * Parties solo d'un sujet ce jour-la, comptees pour la limite du jour : celles du
+     * joueur, des comptes de son groupe (lies par appareil, jusqu'a {@link #SOLO_LINK_DEPTH}
+     * niveaux) et de l'appareil du lancement, chaque partie une seule fois.
+     *
+     * @param own        parties du joueur lui-meme
+     * @param byDevice   parties d'autres comptes sur cet appareil
+     * @param total      toutes les parties comptees
      */
+    public record SoloPlays(int own, int byDevice, int total) {
+    }
+
+    private static final String LINKED_CTE = "WITH RECURSIVE linked (user_id, depth) AS ("
+            + " SELECT CAST(? AS SIGNED), 0"
+            + " UNION"
+            + " SELECT other.user_id, l.depth + 1 FROM linked l"
+            + " JOIN user_devices mine ON mine.user_id = l.user_id"
+            + " JOIN user_devices other ON other.device_id = mine.device_id"
+            + " WHERE l.depth < ?"
+            + ") ";
+
+    /** Les parties de test n'ont pas de jour solo et ne comptent pas. */
     @Transactional(readOnly = true)
-    public boolean linkedAccountPlayedSolo(Long userId, Long categoryId, LocalDate day) {
-        Boolean found = jdbc.queryForObject(
-                "WITH RECURSIVE linked (user_id, depth) AS ("
-                        + " SELECT CAST(? AS SIGNED), 0"
-                        + " UNION"
-                        + " SELECT other.user_id, l.depth + 1 FROM linked l"
-                        + " JOIN user_devices mine ON mine.user_id = l.user_id"
-                        + " JOIN user_devices other ON other.device_id = mine.device_id"
-                        + " WHERE l.depth < ?"
-                        + ") SELECT EXISTS (SELECT 1 FROM game_sessions s"
-                        + " WHERE s.user_id IN (SELECT user_id FROM linked) AND s.user_id <> ?"
-                        + " AND s.category_id = ? AND s.solo_day = ?)",
-                Boolean.class, userId, SOLO_LINK_DEPTH, userId, categoryId, java.sql.Date.valueOf(day));
-        return Boolean.TRUE.equals(found);
+    public SoloPlays soloPlays(Long userId, String deviceId, Long categoryId, LocalDate day) {
+        return jdbc.queryForObject(LINKED_CTE
+                        + "SELECT COUNT(*) AS total,"
+                        + " COALESCE(SUM(s.user_id = ?), 0) AS own,"
+                        + " COALESCE(SUM(s.user_id <> ? AND s.device_id = ?), 0) AS by_device"
+                        + " FROM game_sessions s"
+                        + " WHERE s.category_id = ? AND s.solo_day = ?"
+                        + " AND (s.user_id IN (SELECT user_id FROM linked) OR s.device_id = ?)",
+                (rs, i) -> new SoloPlays(rs.getInt("own"), rs.getInt("by_device"), rs.getInt("total")),
+                userId, SOLO_LINK_DEPTH, userId, userId, deviceId, categoryId, java.sql.Date.valueOf(day),
+                deviceId);
+    }
+
+    /** Meme compte, sujet par sujet : pour les parties restantes affichees dans l'app. */
+    @Transactional(readOnly = true)
+    public Map<Long, Integer> soloPlaysBySubject(Long userId, String deviceId, LocalDate day) {
+        Map<Long, Integer> counts = new HashMap<>();
+        jdbc.query(LINKED_CTE
+                        + "SELECT s.category_id, COUNT(*) FROM game_sessions s"
+                        + " WHERE s.solo_day = ? AND s.category_id IS NOT NULL"
+                        + " AND (s.user_id IN (SELECT user_id FROM linked) OR s.device_id = ?)"
+                        + " GROUP BY s.category_id",
+                rs -> {
+                    counts.put(rs.getLong(1), rs.getInt(2));
+                },
+                userId, SOLO_LINK_DEPTH, java.sql.Date.valueOf(day), deviceId);
+        return counts;
     }
 
     /**

@@ -39,13 +39,24 @@ public class FraudProfileService {
     private final DeviceLinkService deviceLinkService;
     private final AuditService auditService;
 
+    /** {@code dailyPlays} : parties solo par sujet et par jour au plus, 0 = pas de plafond propre. */
     public record Profile(Long id, String name, int priceIncreasePercent, int durationDecreasePercent,
-            int questionsIncreasePercent, long suspectCount) {
+            int questionsIncreasePercent, int dailyPlays, long suspectCount) {
     }
 
     public record ProfileRequest(String name, int priceIncreasePercent, int durationDecreasePercent,
-            int questionsIncreasePercent) {
+            int questionsIncreasePercent, int dailyPlays) {
+
+        /** Sans plafond de parties precise : 1 par jour, la valeur par defaut d'un profil. */
+        public ProfileRequest(String name, int priceIncreasePercent, int durationDecreasePercent,
+                int questionsIncreasePercent) {
+            this(name, priceIncreasePercent, durationDecreasePercent, questionsIncreasePercent,
+                    SoloAdjustment.DEFAULT_DAILY_PLAYS);
+        }
     }
+
+    /** Plafond de parties par jour d'un profil : 0 (pas de plafond propre) a 100. */
+    public static final int MAX_DAILY_PLAYS = 100;
 
     /** Ligne de la liste du back-office. */
     public record Suspect(Long playerId, String playerName, String email, String phone, Long profileId,
@@ -67,12 +78,13 @@ public class FraudProfileService {
         }
         List<Long> group = deviceLinkService.linkedGroup(userId);
         List<SoloAdjustment> found = named.query("""
-                SELECT p.price_increase_percent, p.duration_decrease_percent, p.questions_increase_percent
+                SELECT p.price_increase_percent, p.duration_decrease_percent, p.questions_increase_percent,
+                       p.solo_daily_plays
                 FROM fraud_suspects s JOIN fraud_profiles p ON p.id = s.profile_id
                 WHERE s.user_id IN (:group)
                 """,
                 new MapSqlParameterSource("group", group),
-                (rs, i) -> new SoloAdjustment(rs.getInt(1), rs.getInt(2), rs.getInt(3)));
+                (rs, i) -> new SoloAdjustment(rs.getInt(1), rs.getInt(2), rs.getInt(3), rs.getInt(4)));
         return found.stream().reduce(SoloAdjustment::harshest);
     }
 
@@ -82,14 +94,15 @@ public class FraudProfileService {
     public List<Profile> profiles() {
         return jdbc.query("""
                 SELECT p.id, p.name, p.price_increase_percent, p.duration_decrease_percent,
-                       p.questions_increase_percent,
+                       p.questions_increase_percent, p.solo_daily_plays,
                        (SELECT COUNT(*) FROM fraud_suspects s WHERE s.profile_id = p.id) AS suspects
                 FROM fraud_profiles p
                 ORDER BY p.name, p.id
                 """,
                 (rs, i) -> new Profile(rs.getLong("id"), rs.getString("name"),
                         rs.getInt("price_increase_percent"), rs.getInt("duration_decrease_percent"),
-                        rs.getInt("questions_increase_percent"), rs.getLong("suspects")));
+                        rs.getInt("questions_increase_percent"), rs.getInt("solo_daily_plays"),
+                        rs.getLong("suspects")));
     }
 
     @Transactional
@@ -99,9 +112,10 @@ public class FraudProfileService {
         try {
             jdbc.update("""
                     INSERT INTO fraud_profiles (name, price_increase_percent, duration_decrease_percent,
-                        questions_increase_percent, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+                        questions_increase_percent, solo_daily_plays, created_at, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
                     """, name, request.priceIncreasePercent(), request.durationDecreasePercent(),
-                    request.questionsIncreasePercent(), now, now);
+                    request.questionsIncreasePercent(), request.dailyPlays(), now, now);
         } catch (DuplicateKeyException e) {
             throw duplicateName();
         }
@@ -116,9 +130,10 @@ public class FraudProfileService {
         try {
             updated = jdbc.update("""
                     UPDATE fraud_profiles SET name = ?, price_increase_percent = ?, duration_decrease_percent = ?,
-                        questions_increase_percent = ?, updated_at = ? WHERE id = ?
+                        questions_increase_percent = ?, solo_daily_plays = ?, updated_at = ? WHERE id = ?
                     """, name, request.priceIncreasePercent(), request.durationDecreasePercent(),
-                    request.questionsIncreasePercent(), Timestamp.from(Instant.now()), profileId);
+                    request.questionsIncreasePercent(), request.dailyPlays(), Timestamp.from(Instant.now()),
+                    profileId);
         } catch (DuplicateKeyException e) {
             throw duplicateName();
         }
@@ -153,6 +168,10 @@ public class FraudProfileService {
         check(request.durationDecreasePercent(), SoloAdjustment.MAX_DURATION_DECREASE, "La baisse du temps");
         check(request.questionsIncreasePercent(), SoloAdjustment.MAX_QUESTIONS_INCREASE,
                 "La hausse du nombre de questions");
+        if (request.dailyPlays() < 0 || request.dailyPlays() > MAX_DAILY_PLAYS) {
+            throw new ApiException(ErrorCode.VALIDATION_ERROR,
+                    "Les parties par jour doivent etre entre 1 et " + MAX_DAILY_PLAYS + ", ou illimitees.");
+        }
         return name;
     }
 
@@ -168,7 +187,8 @@ public class FraudProfileService {
 
     private static String describe(ProfileRequest request) {
         return request.name().trim() + " : prix +" + request.priceIncreasePercent() + " %, temps -"
-                + request.durationDecreasePercent() + " %, questions +" + request.questionsIncreasePercent() + " %";
+                + request.durationDecreasePercent() + " %, questions +" + request.questionsIncreasePercent() + " %, "
+                + (request.dailyPlays() == 0 ? "parties par jour illimitees" : request.dailyPlays() + " partie(s) par jour");
     }
 
     // --- Joueurs suspectes ---------------------------------------------------------

@@ -41,6 +41,10 @@ import org.springframework.transaction.annotation.Transactional;
  * <p>Premiere partie solo offerte : coupee par defaut. Activee, la premiere partie solo
  * payante d'un compte ne coute rien et rapporte le prix complet au sans-faute, une fois
  * par compte et par groupe de comptes lies par appareil (FirstSoloOfferService).
+ *
+ * <p>Parties solo par sujet et par jour : 1 par defaut, 0 = illimite, de 1 a
+ * {@value #SOLO_DAILY_PLAYS_MAX} sinon. Un quiz peut avoir sa propre valeur
+ * (SoloDailyPlaysService).
  */
 @Service
 @RequiredArgsConstructor
@@ -51,8 +55,19 @@ public class PlayerAppService {
     /** En modification, un champ absent (null) garde sa valeur actuelle. */
     public record PlayerAppConfig(Boolean emailReminderEnabled, Boolean leaderTransferEnabled,
             Boolean winningsConversionEnabled, Boolean onlineTopUpEnabled, Boolean autoPayoutEnabled,
-            Boolean soloQuizzesVisible, Boolean firstSoloFreeEnabled, Integer emailReminderDelaySeconds) {
+            Boolean soloQuizzesVisible, Boolean firstSoloFreeEnabled, Integer emailReminderDelaySeconds,
+            Integer soloDailyPlays) {
+
+        public PlayerAppConfig(Boolean emailReminderEnabled, Boolean leaderTransferEnabled,
+                Boolean winningsConversionEnabled, Boolean onlineTopUpEnabled, Boolean autoPayoutEnabled,
+                Boolean soloQuizzesVisible, Boolean firstSoloFreeEnabled, Integer emailReminderDelaySeconds) {
+            this(emailReminderEnabled, leaderTransferEnabled, winningsConversionEnabled, onlineTopUpEnabled,
+                    autoPayoutEnabled, soloQuizzesVisible, firstSoloFreeEnabled, emailReminderDelaySeconds, null);
+        }
     }
+
+    public static final int SOLO_DAILY_PLAYS_DEFAULT = 1;
+    public static final int SOLO_DAILY_PLAYS_MAX = 100;
 
     public static final int EMAIL_REMINDER_DELAY_DEFAULT = 10;
     public static final int EMAIL_REMINDER_DELAY_MIN = 5;
@@ -65,7 +80,14 @@ public class PlayerAppService {
                 flag(SettingKeys.APP_LEADER_TRANSFER_ENABLED), flag(SettingKeys.APP_WINNINGS_CONVERSION_ENABLED),
                 flag(SettingKeys.APP_ONLINE_TOPUP_ENABLED), flag(SettingKeys.APP_AUTO_PAYOUT_ENABLED),
                 flag(SettingKeys.APP_SOLO_QUIZZES_VISIBLE), flag(SettingKeys.APP_FIRST_SOLO_FREE_ENABLED, false),
-                emailReminderDelaySeconds());
+                emailReminderDelaySeconds(), soloDailyPlays());
+    }
+
+    /** Parties solo par sujet et par jour, valeur globale : 0 = illimite. Hors bornes en base : 1. */
+    @Transactional(readOnly = true)
+    public int soloDailyPlays() {
+        long value = settingsService.getLong(SettingKeys.APP_SOLO_DAILY_PLAYS, SOLO_DAILY_PLAYS_DEFAULT);
+        return value < 0 || value > SOLO_DAILY_PLAYS_MAX ? SOLO_DAILY_PLAYS_DEFAULT : (int) value;
     }
 
     /** Valeur hors bornes en base (modifiee a la main) : ramenee dans les bornes. */
@@ -113,7 +135,15 @@ public class PlayerAppService {
             throw new ApiException(ErrorCode.SETTING_INVALID, "Le delai du rappel doit etre entre "
                     + EMAIL_REMINDER_DELAY_MIN + " et " + EMAIL_REMINDER_DELAY_MAX + " secondes.");
         }
+        Integer plays = request.soloDailyPlays();
+        if (plays != null && (plays < 0 || plays > SOLO_DAILY_PLAYS_MAX)) {
+            throw new ApiException(ErrorCode.SETTING_INVALID, "Les parties solo par jour doivent etre entre 1 et "
+                    + SOLO_DAILY_PLAYS_MAX + ", ou illimitees.");
+        }
         PlayerAppConfig current = get();
+        if (plays != null && plays != current.soloDailyPlays().intValue()) {
+            settingsService.update(actorId, SettingKeys.APP_SOLO_DAILY_PLAYS, String.valueOf(plays));
+        }
         if (delay != null && delay != current.emailReminderDelaySeconds().intValue()) {
             settingsService.update(actorId, SettingKeys.APP_EMAIL_REMINDER_DELAY_SECONDS, String.valueOf(delay));
         }

@@ -151,6 +151,7 @@ public class GameService {
     private final FraudProfileService fraudProfileService;
     private final AntiFraudService antiFraudService;
     private final BountyService bountyService;
+    private final SoloDailyPlaysService soloDailyPlaysService;
 
     // --- Demarrage ------------------------------------------------------------
 
@@ -269,18 +270,19 @@ public class GameService {
     /**
      * Lance une partie solo, payee sur le solde CREDIT.
      *
-     * <p>Une partie par joueur, par sujet et par jour. La cle d'idempotence du
-     * debit porte exactement cette regle ({@code solo:joueur:sujet:jour}) : deux
-     * clics simultanes se serialisent sur le verrou du portefeuille, et le second
-     * retrouve le debit du premier au lieu de payer une seconde fois. La
-     * contrainte unique sur la partie double ce garde-fou en base.
+     * <p>Un nombre limite de parties par sujet et par jour ({@link SoloDailyPlaysService} :
+     * 1 par defaut, reglable globalement et par quiz, ou illimite). Chaque partie porte
+     * son numero du jour, et la cle d'idempotence du debit aussi
+     * ({@link #soloEntryKey}) : deux clics simultanes se serialisent sur le verrou du
+     * portefeuille, et le second retrouve le debit du premier au lieu de payer une
+     * seconde fois. La contrainte unique (joueur, sujet, jour, numero) double ce
+     * garde-fou en base.
      *
-     * <p>La meme regle vaut par appareil, tous comptes confondus : un joueur qui
-     * ouvre plusieurs comptes sur un meme telephone ne rejoue pas un sujet dont il
-     * vient de voir les questions. La contrainte unique (appareil, sujet, jour)
-     * couvre les lancements simultanes depuis deux comptes. Elle s'etend aux comptes
-     * lies par un appareil commun ({@link DeviceLinkService}) : vider le navigateur
-     * entre deux comptes ne suffit pas.
+     * <p>La limite est partagee par l'appareil, tous comptes confondus, et par les
+     * comptes lies par un appareil commun ({@link DeviceLinkService}) : un second compte
+     * ne donne pas de parties en plus, et vider le navigateur entre deux comptes ne
+     * suffit pas. La contrainte unique (appareil, sujet, jour, numero) couvre les
+     * lancements simultanes depuis deux comptes.
      *
      * <p>Ordre des verrous : quiz (partage) puis portefeuille, comme a l'achat
      * d'un ticket.
@@ -307,35 +309,43 @@ public class GameService {
             payoutTermsService.assertAccepted(user);
             return startTestSolo(quiz, user, now, ip, userAgent, deviceId);
         }
-        if (gameSessionRepository.existsByUserIdAndCategoryIdAndSoloDay(userId, subject.getId(), day)) {
-            throw new ApiException(ErrorCode.SOLO_ALREADY_PLAYED_TODAY);
-        }
-        if (deviceId != null
-                && gameSessionRepository.existsByDeviceIdAndCategoryIdAndSoloDay(deviceId, subject.getId(), day)) {
-            log.info("Solo refuse : appareil {} deja joue sur le sujet {} le {} (joueur {})",
-                    deviceId, subject.getId(), day, userId);
-            throw new ApiException(ErrorCode.SOLO_DEVICE_ALREADY_PLAYED_TODAY);
-        }
+        // Joueur suspecte de fraude (lui ou un compte lie) : valeurs durcies de son profil,
+        // affichees telles quelles dans l'app, et pas de partie offerte (FirstSoloOfferService).
+        Optional<SoloAdjustment> adjustment = fraudProfileService.adjustmentFor(userId);
+
+        // Limite du jour sur ce sujet, partagee par le groupe de comptes lies et l'appareil.
         // L'appareil du lancement entre dans le groupe avant le controle : le filtre
         // d'authentification l'a peut-etre deja note, mais pas forcement dans cette base.
         deviceLinkService.record(userId, deviceId, now);
-        if (deviceLinkService.linkedAccountPlayedSolo(userId, subject.getId(), day)) {
-            log.info("Solo refuse : un compte lie au joueur {} a deja joue le sujet {} le {}",
-                    userId, subject.getId(), day);
+        int limit = soloDailyPlaysService.limitFor(quiz, adjustment);
+        DeviceLinkService.SoloPlays plays = soloDailyPlaysService.played(userId, deviceId, subject.getId(), day);
+        if (SoloDailyPlaysService.reached(limit, plays.total())) {
+            if (SoloDailyPlaysService.reached(limit, plays.own())) {
+                throw new ApiException(ErrorCode.SOLO_ALREADY_PLAYED_TODAY);
+            }
+            if (plays.byDevice() > 0) {
+                log.info("Solo refuse : appareil {} au bout de ses {} partie(s) sur le sujet {} le {} (joueur {})",
+                        deviceId, limit, subject.getId(), day, userId);
+                throw new ApiException(ErrorCode.SOLO_DEVICE_ALREADY_PLAYED_TODAY);
+            }
+            log.info("Solo refuse : le groupe du joueur {} a joue ses {} partie(s) sur le sujet {} le {}",
+                    userId, limit, subject.getId(), day);
             throw new ApiException(ErrorCode.SOLO_LINKED_ACCOUNT_ALREADY_PLAYED_TODAY);
         }
+        // Numero de la partie du jour : deux lancements simultanes calculent le meme et
+        // le second bute sur l'index unique (joueur ou appareil, sujet, jour, numero).
+        int playNo = gameSessionRepository.lastSoloPlayNo(userId, subject.getId(), day).orElse(0) + 1;
+        Integer devicePlayNo = deviceId == null ? null
+                : gameSessionRepository.lastSoloDevicePlayNo(deviceId, subject.getId(), day).orElse(0) + 1;
         // Deja un sans-faute : accord du paiement par tranches avant toute nouvelle partie.
         // Apres les refus du jour : un sujet deja joue se dit d'abord.
         payoutTermsService.assertAccepted(user);
 
         // Quiz gratuit : pas de debit. Sans le verrou du portefeuille, deux clics
         // simultanes passent tous deux le controle ci-dessus ; la contrainte unique
-        // (joueur, sujet, jour) refuse alors la seconde partie (409).
+        // (joueur, sujet, jour, numero) refuse alors la seconde partie (409).
         // Premiere partie solo offerte (interrupteur App joueur) : pas de debit, prix complet.
         // Reservee en dernier, apres tous les refus : une partie refusee ne la consomme pas.
-        // Joueur suspecte de fraude (lui ou un compte lie) : valeurs durcies de son profil,
-        // affichees telles quelles dans l'app, et pas de partie offerte (FirstSoloOfferService).
-        Optional<SoloAdjustment> adjustment = fraudProfileService.adjustmentFor(userId);
         int price = adjustment.map(a -> a.price(quiz.getTicketPriceCredits())).orElse(quiz.getTicketPriceCredits());
         int plannedQuestions = adjustment.map(a -> a.questions(quiz.getQuestionsPerGame()))
                 .orElse(quiz.getQuestionsPerGame());
@@ -358,7 +368,7 @@ public class GameService {
                     WalletTransactionType.SOLO_ENTRY,
                     "GameSession",
                     null,
-                    "solo:" + userId + ":" + subject.getId() + ":" + day,
+                    soloEntryKey(userId, subject.getId(), day, playNo),
                     "Partie solo : " + quiz.getTitle());
 
             // Debit deja present : une requete concurrente a paye et cree la partie
@@ -375,6 +385,8 @@ public class GameService {
 
         GameSession session = newSession(quiz, user, GameMode.SOLO, now, ip, userAgent, deviceId);
         session.setSoloDay(day);
+        session.setSoloPlayNo(playNo);
+        session.setSoloDevicePlayNo(devicePlayNo);
         // Anti-fraude : lu au lancement, garde dans la partie (pas de sans-faute possible).
         // Interrupteur « pour tous » OU liste OU case du quiz.
         session.setAntiFraud(antiFraudService.appliesTo(user, quiz));
@@ -403,7 +415,18 @@ public class GameService {
     }
 
     /**
-     * Partie solo d'un compte de test : offerte, sans limite d'une par jour (pas de
+     * Cle d'idempotence du debit d'une partie solo : une par joueur, sujet, jour et numero
+     * de partie du jour. Deux clics simultanes calculent le meme numero, donc la meme cle :
+     * le second retrouve le debit du premier. La premiere partie du jour garde la cle
+     * d'avant les parties multiples.
+     */
+    static String soloEntryKey(Long userId, Long categoryId, LocalDate day, int playNo) {
+        String key = "solo:" + userId + ":" + categoryId + ":" + day;
+        return playNo <= 1 ? key : key + ":" + playNo;
+    }
+
+    /**
+     * Partie solo d'un compte de test : offerte, sans limite de parties par jour (pas de
      * soloDay, donc hors contrainte unique), sans prix au sans-faute.
      */
     private GameStartResponse startTestSolo(Quiz quiz, User user, Instant now, String ip,
@@ -442,6 +465,18 @@ public class GameService {
                 ? Difficulty.MEDIUM.ordinal() : question.getDifficulty().ordinal();
     }
 
+    /**
+     * Solo : questions deja servies au joueur sur ce sujet aujourd'hui, parties
+     * abandonnees comprises. Il rejoue le sujet : elles passent apres toutes les autres.
+     */
+    private List<Long> seenToday(GameSession session) {
+        if (session.getSoloDay() == null) {
+            return List.of();
+        }
+        return gameSessionQuestionRepository.findSoloQuestionIdsOfDay(session.getUser().getId(),
+                session.getCategoryId(), session.getSoloDay());
+    }
+
     /** Tire les questions de la partie, l'enregistre et renvoie la vue du joueur. */
     private GameStartResponse deal(Quiz quiz, GameSession session, Instant now) {
         return deal(quiz, session, now, quiz.getQuestionsPerGame());
@@ -469,10 +504,10 @@ public class GameService {
                 byLevel.computeIfAbsent(level, l -> new ArrayList<>()).add(entry.getQuestionId());
             }
             picked = soloMasteryService.drawMixed(session.getUser().getId(), session.getCategoryId(),
-                    byLevel, mix.split(questionCount), random);
+                    byLevel, mix.split(questionCount), random, seenToday(session));
         } else if (session.isSolo() && session.getCategoryId() != null) {
             picked = soloMasteryService.draw(session.getUser().getId(), session.getCategoryId(),
-                    pool, questionCount, random);
+                    pool, questionCount, random, seenToday(session));
         } else {
             Collections.shuffle(pool, random);
             picked = pool.subList(0, Math.min(questionCount, pool.size()));
@@ -1140,11 +1175,43 @@ public class GameService {
                 .toList();
     }
 
-    /** Sujets deja joues en solo aujourd'hui : plus jouables avant demain. */
+    /**
+     * Anciennes versions de l'app : sujets qu'elles doivent griser, ceux dont la limite
+     * globale du jour est atteinte (aucun si elle est illimitee). Un quiz qui a sa propre
+     * limite n'est pas pris en compte : le lancement tranche.
+     */
     @Transactional(readOnly = true)
     public List<Long> soloSubjectsPlayedToday(Long userId) {
-        return gameSessionRepository.findSoloCategoryIds(userId,
-                LocalDate.now(PLAY_DAY_ZONE));
+        return soloSubjectsPlayedToday(userId, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Long> soloSubjectsPlayedToday(Long userId, String deviceId) {
+        int limit = soloDailyPlaysService.globalLimit();
+        return soloDailyPlaysService.playedBySubject(userId, deviceId, LocalDate.now(PLAY_DAY_ZONE))
+                .entrySet().stream()
+                .filter(entry -> SoloDailyPlaysService.reached(limit, entry.getValue()))
+                .map(Map.Entry::getKey)
+                .sorted()
+                .toList();
+    }
+
+    /** Parties jouees aujourd'hui sur un sujet, comptees pour la limite du jour. */
+    public record SubjectPlays(Long categoryId, int played) {
+    }
+
+    /**
+     * Parties solo jouees aujourd'hui, sujet par sujet, en comptant les comptes lies et
+     * l'appareil : l'app en deduit les parties restantes de chaque quiz (sa limite moins
+     * ce nombre). Un sujet absent n'a pas ete joue.
+     */
+    @Transactional(readOnly = true)
+    public List<SubjectPlays> soloPlaysToday(Long userId, String deviceId) {
+        return soloDailyPlaysService.playedBySubject(userId, deviceId, LocalDate.now(PLAY_DAY_ZONE))
+                .entrySet().stream()
+                .map(entry -> new SubjectPlays(entry.getKey(), entry.getValue()))
+                .sorted(Comparator.comparing(SubjectPlays::categoryId))
+                .toList();
     }
 
     /**

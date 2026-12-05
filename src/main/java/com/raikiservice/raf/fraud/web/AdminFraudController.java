@@ -7,6 +7,7 @@ import com.raikiservice.raf.fraud.service.FraudProfileService;
 import com.raikiservice.raf.fraud.service.FraudProfileService.Profile;
 import com.raikiservice.raf.fraud.service.FraudProfileService.ProfileRequest;
 import com.raikiservice.raf.fraud.service.FraudProfileService.Suspect;
+import com.raikiservice.raf.fraud.service.SoloAdjustment;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -38,7 +39,7 @@ public class AdminFraudController {
     private final FraudProfileService fraudProfileService;
 
     @GetMapping("/profiles")
-    @Operation(summary = "Profils fraudeurs : hausse du prix, baisse du temps, hausse du nombre de questions (solo)")
+    @Operation(summary = "Profils fraudeurs : hausse du prix, baisse du temps, hausse du nombre de questions, parties par jour (solo)")
     public List<Profile> profiles() {
         return fraudProfileService.profiles();
     }
@@ -87,11 +88,13 @@ public class AdminFraudController {
         return fraudProfileService.suspects();
     }
 
+    /** {@code dailyPlays} : parties solo par sujet et par jour, 0 = illimite ; absent (anciens ecrans) = 1. */
     public record ProfileDto(@NotBlank @Size(max = 80) String name, int priceIncreasePercent,
-            int durationDecreasePercent, int questionsIncreasePercent) {
+            int durationDecreasePercent, int questionsIncreasePercent, Integer dailyPlays) {
 
         ProfileRequest toRequest() {
-            return new ProfileRequest(name, priceIncreasePercent, durationDecreasePercent, questionsIncreasePercent);
+            return new ProfileRequest(name, priceIncreasePercent, durationDecreasePercent, questionsIncreasePercent,
+                    dailyPlays == null ? SoloAdjustment.DEFAULT_DAILY_PLAYS : dailyPlays);
         }
     }
 
