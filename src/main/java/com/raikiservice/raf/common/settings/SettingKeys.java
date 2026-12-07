@@ -87,6 +87,12 @@ public final class SettingKeys {
     /** Entrainement gratuit : parties par jour et par joueur (PracticeService), 3 par defaut. */
     public static final String APP_PRACTICE_DAILY_LIMIT = "app.practice.daily_limit";
     /**
+     * Freemium (FreemiumService) : l'entrainement propose le quiz solo payant relie a chaque
+     * sujet. Coupe par defaut. Rappel unique apres N entrainements sans partie solo.
+     */
+    public static final String APP_FREEMIUM_ENABLED = "app.freemium.enabled";
+    public static final String APP_FREEMIUM_REMINDER_AFTER = "app.freemium.reminder_after";
+    /**
      * Cashback du quasi sans-faute en solo (SoloCashbackService) : coupe par defaut. Taux
      * global (% du prix d'entree), plafond par joueur et par jour, nombre minimum de
      * questions de la partie.

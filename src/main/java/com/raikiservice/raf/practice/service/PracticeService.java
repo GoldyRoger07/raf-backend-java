@@ -49,7 +49,10 @@ import org.springframework.transaction.annotation.Transactional;
  *   <li>Pas de chrono impose par le serveur : rien a gagner, rien a proteger.</li>
  *   <li>Limite de parties par jour (heure d'Haiti), {@code app.practice.daily_limit}, pour
  *       que l'XP ne se cultive pas a l'infini. Une partie non terminee se reprend sans
- *       compter de nouveau.</li>
+ *       compter de nouveau. Les sujets sans limite propre partagent cette limite ; un sujet
+ *       avec sa propre limite ({@code categories.practice_daily_limit}) se compte a part.</li>
+ *   <li>Freemium (FreemiumService) : chaque sujet propose le quiz solo payant qui lui est
+ *       relie, et un rappel unique part apres quelques entrainements.</li>
  * </ul>
  *
  * <p>Ni credit, ni gourde : seule l'XP de la progression (ProgressService) en profite.
@@ -68,14 +71,25 @@ public class PracticeService {
     private final CategoryRepository categoryRepository;
     private final QuestionRepository questionRepository;
     private final SettingsService settingsService;
+    private final FreemiumService freemiumService;
     private final Random random = new Random();
 
-    public record Subject(Long id, String name, String imageUrl, long questionCount, long practicedCount) {
+    /**
+     * Un sujet propose. dailyLimit / remainingToday : limite qui s'applique a ce sujet (la
+     * sienne, ou la limite globale partagee) et parties restantes aujourd'hui.
+     * offer : quiz solo payant relie (freemium), null sans freemium ou sans quiz jouable.
+     */
+    public record Subject(Long id, String name, String imageUrl, long questionCount, long practicedCount,
+            boolean ownLimit, int dailyLimit, int remainingToday, FreemiumService.Offer offer) {
     }
 
-    /** Ecran Entrainement : sujets proposes et parties restantes aujourd'hui. */
+    /**
+     * Ecran Entrainement : sujets proposes et parties restantes aujourd'hui. dailyLimit,
+     * playedToday et remainingToday portent sur la limite globale, partagee par les sujets
+     * sans limite propre.
+     */
     public record Overview(int dailyLimit, int playedToday, int remainingToday, Long ongoingSessionId,
-            List<Subject> subjects) {
+            boolean freemiumEnabled, List<Subject> subjects) {
     }
 
     public record ChoiceView(Long id, String text, String imageUrl) {
@@ -87,8 +101,13 @@ public class PracticeService {
             Long correctChoiceId, String explanation) {
     }
 
+    /**
+     * remainingToday et offer ne sont remplis qu'une fois la partie finie : entrainements
+     * restants sur ce sujet aujourd'hui, et quiz solo payant relie (freemium) s'il y en a un.
+     */
     public record SessionView(Long sessionId, Long categoryId, String categoryName, int total,
-            int answered, int correct, boolean finished, List<QuestionView> questions) {
+            int answered, int correct, boolean finished, List<QuestionView> questions,
+            Integer remainingToday, FreemiumService.Offer offer) {
     }
 
     /** Correction d'une reponse, et la partie a jour. */
@@ -103,7 +122,9 @@ public class PracticeService {
     @Transactional(readOnly = true)
     public Overview overview(Long userId) {
         int limit = dailyLimit();
-        int today = startedToday(userId);
+        int today = startedToday(userId, null);
+        boolean freemium = freemiumService.enabled();
+        Map<Long, SubjectRules> rules = rules();
         List<Category> categories = categoryRepository.findByActiveTrueAndPracticeEnabledTrueOrderByNameAsc();
         List<Subject> subjects = new ArrayList<>();
         for (Category category : categories) {
@@ -115,11 +136,17 @@ public class PracticeService {
             Long practiced = jdbc.queryForObject("SELECT COUNT(*) FROM practice_sessions "
                     + "WHERE user_id = ? AND category_id = ? AND finished_at IS NOT NULL",
                     Long.class, userId, category.getId());
+            SubjectRules rule = rules.getOrDefault(category.getId(), SubjectRules.NONE);
+            int subjectLimit = rule.ownLimit() != null ? rule.ownLimit() : limit;
+            int subjectToday = rule.ownLimit() != null ? startedToday(userId, category.getId()) : today;
+            FreemiumService.Offer offer = freemium
+                    ? freemiumService.offerFor(userId, rule.quizId()).orElse(null) : null;
             subjects.add(new Subject(category.getId(), category.getName(),
                     category.getMedia() == null ? null : category.getMedia().getUrl(), published,
-                    practiced == null ? 0 : practiced));
+                    practiced == null ? 0 : practiced, rule.ownLimit() != null, subjectLimit,
+                    Math.max(0, subjectLimit - subjectToday), offer));
         }
-        return new Overview(limit, today, Math.max(0, limit - today), ongoing(userId), subjects);
+        return new Overview(limit, today, Math.max(0, limit - today), ongoing(userId), freemium, subjects);
     }
 
     /**
@@ -145,9 +172,12 @@ public class PracticeService {
                     Timestamp.from(Instant.now()), ongoing);
         }
 
-        if (startedToday(userId) >= dailyLimit()) {
-            throw new ApiException(ErrorCode.PRACTICE_DAILY_LIMIT,
-                    "Tu as fait tes " + dailyLimit() + " entrainements du jour. Reviens demain !");
+        Integer own = rules().getOrDefault(category.getId(), SubjectRules.NONE).ownLimit();
+        int limit = own != null ? own : dailyLimit();
+        if (startedToday(userId, own != null ? category.getId() : null) >= limit) {
+            throw new ApiException(ErrorCode.PRACTICE_DAILY_LIMIT, own != null
+                    ? "Tu as fait tes " + limit + " entrainements du jour sur ce sujet. Reviens demain !"
+                    : "Tu as fait tes " + limit + " entrainements du jour. Reviens demain !");
         }
 
         List<Long> picked = draw(userId, category.getId());
@@ -211,7 +241,11 @@ public class PracticeService {
                 + "correct_count = correct_count + ?, "
                 + "finished_at = CASE WHEN answered_count >= question_count THEN ? ELSE finished_at END "
                 + "WHERE id = ?", correct ? 1 : 0, Timestamp.from(Instant.now()), sessionId);
-        return new AnswerResult(correct, correctId, question.getExplanation(), view(userId, sessionId));
+        SessionView view = view(userId, sessionId);
+        if (view.finished()) {
+            freemiumService.afterPracticeFinished(userId, view.categoryId());
+        }
+        return new AnswerResult(correct, correctId, question.getExplanation(), view);
     }
 
     // --- Interne ----------------------------------------------------------------
@@ -223,12 +257,43 @@ public class PracticeService {
                 .stream().findFirst().orElse(null);
     }
 
-    /** Parties lancees aujourd'hui, heure d'Haiti. */
-    private int startedToday(Long userId) {
+    /** Limite propre (null = limite globale) et quiz solo relie de chaque sujet d'entrainement. */
+    private record SubjectRules(Integer ownLimit, Long quizId) {
+        static final SubjectRules NONE = new SubjectRules(null, null);
+    }
+
+    private Map<Long, SubjectRules> rules() {
+        Map<Long, SubjectRules> rules = new HashMap<>();
+        jdbc.query("SELECT id, practice_daily_limit, practice_quiz_id FROM categories WHERE practice_enabled = TRUE",
+                rs -> {
+                    Integer own = rs.getObject(2, Integer.class);
+                    rules.put(rs.getLong(1), new SubjectRules(
+                            own == null ? null : Math.max(0, Math.min(MAX_DAILY_LIMIT, own)),
+                            rs.getObject(3, Long.class)));
+                });
+        return rules;
+    }
+
+    /**
+     * Parties lancees aujourd'hui, heure d'Haiti : sur ce sujet (limite propre), ou, si
+     * categoryId est null, sur les sujets sans limite propre (limite globale partagee).
+     */
+    private int startedToday(Long userId, Long categoryId) {
         Instant since = LocalDate.now(HAITI).atStartOfDay(HAITI).toInstant();
-        Integer count = jdbc.queryForObject("SELECT COUNT(*) FROM practice_sessions WHERE user_id = ? "
-                + "AND started_at >= ?", Integer.class, userId, Timestamp.from(since));
+        Integer count = categoryId != null
+                ? jdbc.queryForObject("SELECT COUNT(*) FROM practice_sessions WHERE user_id = ? "
+                        + "AND category_id = ? AND started_at >= ?", Integer.class, userId, categoryId,
+                        Timestamp.from(since))
+                : jdbc.queryForObject("SELECT COUNT(*) FROM practice_sessions ps JOIN categories c "
+                        + "ON c.id = ps.category_id WHERE ps.user_id = ? AND c.practice_daily_limit IS NULL "
+                        + "AND ps.started_at >= ?", Integer.class, userId, Timestamp.from(since));
         return count == null ? 0 : count;
+    }
+
+    /** Entrainements restants aujourd'hui sur ce sujet. */
+    private int remainingToday(Long userId, Long categoryId, SubjectRules rule) {
+        int limit = rule.ownLimit() != null ? rule.ownLimit() : dailyLimit();
+        return Math.max(0, limit - startedToday(userId, rule.ownLimit() != null ? categoryId : null));
     }
 
     /**
@@ -312,9 +377,16 @@ public class PracticeService {
         }
         int total = ((Number) session.get("question_count")).intValue();
         int answered = ((Number) session.get("answered_count")).intValue();
-        return new SessionView(sessionId, ((Number) session.get("category_id")).longValue(),
-                (String) session.get("name"), total, answered,
-                ((Number) session.get("correct_count")).intValue(),
-                session.get("finished_at") != null, views);
+        long categoryId = ((Number) session.get("category_id")).longValue();
+        boolean finished = session.get("finished_at") != null;
+        Integer remaining = null;
+        FreemiumService.Offer offer = null;
+        if (finished) {
+            SubjectRules rule = rules().getOrDefault(categoryId, SubjectRules.NONE);
+            remaining = remainingToday(userId, categoryId, rule);
+            offer = freemiumService.offerFor(userId, rule.quizId()).orElse(null);
+        }
+        return new SessionView(sessionId, categoryId, (String) session.get("name"), total, answered,
+                ((Number) session.get("correct_count")).intValue(), finished, views, remaining, offer);
     }
 }

@@ -117,6 +117,26 @@ public final class NotificationMessages {
         return quiz(NotificationType.SOLO_QUIZ_OPENED, quiz, "Nouveau quiz solo", body);
     }
 
+    /**
+     * Freemium : apres quelques entrainements sans partie solo, une invitation au quiz solo
+     * payant relie au dernier sujet travaille (ou a la liste des quiz solo s'il n'y en a pas).
+     */
+    public static NotificationMessage freemiumReminder(int practiced, Long quizId, String quizTitle,
+            Long prizeHtg) {
+        String done = "Tu as deja fait " + practiced + " entrainements gratuits.";
+        if (quizId == null) {
+            return new NotificationMessage(NotificationType.FREEMIUM_REMINDER, "Pret pour le vrai defi ?",
+                    done + " Passe a un quiz solo : un sans-faute rapporte de vraies gourdes.",
+                    Map.of(), "/solo");
+        }
+        String gain = prizeHtg != null && prizeHtg > 0
+                ? " Un sans-faute rapporte " + prizeHtg + " HTG."
+                : " Un sans-faute rapporte de vraies gourdes.";
+        return new NotificationMessage(NotificationType.FREEMIUM_REMINDER, "Pret pour le vrai defi ?",
+                done + " Tente « " + quizTitle + " » en solo." + gain,
+                Map.of("quizId", quizId), "/quiz/" + quizId);
+    }
+
     /** Publication d'un quiz de groupe (tickets en vente), annoncee a tous les joueurs. */
     public static NotificationMessage groupQuizOpened(Quiz quiz) {
         String ticket = quiz.isFree() ? "le ticket est gratuit"

@@ -52,6 +52,9 @@ public enum NotificationType {
     COMMENT_LIKES("J'aime sur mes commentaires", EnumSet.of(NotificationChannel.PUSH)),
     /** Commentaires : masque par la moderation, ou interdiction de commenter. */
     COMMENT_MODERATION("Moderation de mes commentaires", EnumSet.of(NotificationChannel.PUSH)),
+    /** Freemium : rappel unique qui propose le quiz solo payant apres quelques entrainements. */
+    FREEMIUM_REMINDER("Invitation a passer au quiz solo apres l'entrainement",
+            EnumSet.of(NotificationChannel.EMAIL)),
     /** Reserve aux administrateurs. */
     ADMIN_RECONCILIATION_ALERT("Alerte du rapprochement comptable",
             EnumSet.of(NotificationChannel.EMAIL)),

@@ -197,6 +197,8 @@
   "Tu ne peux pas commenter jusqu'au {}.": "Ou pa ka fè kòmantè jiska {0}.",
   "Patiente quelques secondes avant de commenter a nouveau.": "Tann kèk segonn anvan ou fè yon lòt kòmantè.",
   "Tu as atteint la limite de commentaires pour aujourd'hui. Reviens demain.": "Ou rive nan limit kòmantè pou jodi a. Tounen demen.",
+  "Tu as fait tes {} entrainements du jour. Reviens demain !": "Ou fin fè {0} antrennman ou pou jodi a. Tounen demen !",
+  "Tu as fait tes {} entrainements du jour sur ce sujet. Reviens demain !": "Ou fin fè {0} antrennman ou pou jodi a sou sijè sa a. Tounen demen !",
   "Ce commentaire n'est pas valide.": "Kòmantè sa a pa valab.",
   "Un commentaire fait au plus {} caracteres.": "Yon kòmantè pa ka depase {0} karaktè.",
   "Le commentaire est vide.": "Kòmantè a vid.",
