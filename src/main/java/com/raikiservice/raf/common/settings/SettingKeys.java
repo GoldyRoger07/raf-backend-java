@@ -87,6 +87,11 @@ public final class SettingKeys {
     /** Entrainement gratuit : parties par jour et par joueur (PracticeService), 3 par defaut. */
     public static final String APP_PRACTICE_DAILY_LIMIT = "app.practice.daily_limit";
     /**
+     * Entrainement gratuit : questions par partie (PracticeService), 5 par defaut, 3 a 30.
+     * Un sujet peut avoir sa propre valeur (categories.practice_questions).
+     */
+    public static final String APP_PRACTICE_QUESTIONS = "app.practice.questions";
+    /**
      * Freemium (FreemiumService) : l'entrainement propose le quiz solo payant relie a chaque
      * sujet. Coupe par defaut. Rappel unique apres N entrainements sans partie solo.
      */

@@ -92,7 +92,7 @@ class PracticeAndProgressTest extends IntegrationTest {
         Long categoryId = practiceSubject();
 
         SessionView session = practice.start(player.getId(), categoryId);
-        assertThat(session.total()).isEqualTo(PracticeService.QUESTIONS);
+        assertThat(session.total()).isEqualTo(PracticeService.DEFAULT_QUESTIONS);
         // Aucune correction avant de repondre.
         assertThat(session.questions()).allSatisfy(q -> assertThat(q.correctChoiceId()).isNull());
         List<Difficulty> order = session.questions().stream().map(PracticeService.QuestionView::difficulty).toList();

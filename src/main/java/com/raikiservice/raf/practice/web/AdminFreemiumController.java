@@ -39,7 +39,8 @@ public class AdminFreemiumController {
     private final FreemiumService freemiumService;
 
     @GetMapping
-    @Operation(summary = "Freemium : interrupteur, rappel apres N entrainements, entrainements par jour")
+    @Operation(summary = "Freemium : interrupteur, rappel apres N entrainements, entrainements par jour, "
+            + "questions par entrainement")
     public Config get() {
         return freemiumService.config();
     }
@@ -48,11 +49,12 @@ public class AdminFreemiumController {
     @Operation(summary = "Regler le freemium")
     public Config update(@AuthenticationPrincipal UserPrincipal admin, @Valid @RequestBody ConfigDto request) {
         return freemiumService.setConfig(admin.getId(),
-                new Config(request.enabled(), request.reminderAfter(), request.dailyLimit()));
+                new Config(request.enabled(), request.reminderAfter(), request.dailyLimit(),
+                        request.questions()));
     }
 
     @GetMapping("/subjects")
-    @Operation(summary = "Sujets d'entrainement : limite propre et quiz solo relie")
+    @Operation(summary = "Sujets d'entrainement : limite propre, questions par partie et quiz solo relie")
     public List<SubjectSetting> subjects() {
         return freemiumService.subjects();
     }
@@ -64,10 +66,12 @@ public class AdminFreemiumController {
     }
 
     @PutMapping("/subjects/{categoryId}")
-    @Operation(summary = "Limite propre (vide = globale) et quiz solo relie (vide = aucun) d'un sujet")
+    @Operation(summary = "Limite propre et questions par partie (vide = globale), quiz solo relie "
+            + "(vide = aucun) d'un sujet")
     public SubjectSetting updateSubject(@AuthenticationPrincipal UserPrincipal admin, @PathVariable Long categoryId,
             @Valid @RequestBody SubjectDto request) {
-        return freemiumService.setSubject(admin.getId(), categoryId, request.dailyLimit(), request.quizId());
+        return freemiumService.setSubject(admin.getId(), categoryId, request.dailyLimit(), request.questions(),
+                request.quizId());
     }
 
     @GetMapping("/stats")
@@ -79,9 +83,12 @@ public class AdminFreemiumController {
     public record ConfigDto(
             @NotNull Boolean enabled,
             @NotNull @Min(1) @Max(FreemiumService.MAX_REMINDER_AFTER) Integer reminderAfter,
-            @NotNull @Min(1) @Max(PracticeService.MAX_DAILY_LIMIT) Integer dailyLimit) {
+            @NotNull @Min(1) @Max(PracticeService.MAX_DAILY_LIMIT) Integer dailyLimit,
+            @NotNull @Min(PracticeService.MIN_QUESTIONS) @Max(PracticeService.MAX_QUESTIONS) Integer questions) {
     }
 
-    public record SubjectDto(@Min(1) @Max(PracticeService.MAX_DAILY_LIMIT) Integer dailyLimit, Long quizId) {
+    public record SubjectDto(@Min(1) @Max(PracticeService.MAX_DAILY_LIMIT) Integer dailyLimit,
+            @Min(PracticeService.MIN_QUESTIONS) @Max(PracticeService.MAX_QUESTIONS) Integer questions,
+            Long quizId) {
     }
 }

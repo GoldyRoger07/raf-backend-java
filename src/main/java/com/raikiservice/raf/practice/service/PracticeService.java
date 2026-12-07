@@ -44,8 +44,11 @@ import org.springframework.transaction.annotation.Transactional;
  *   <li>Sujets reserves ({@link Category#isPracticeEnabled()}) : jamais proposes en solo ni
  *       en groupe. La bonne reponse et l'explication sont montrees juste apres chaque
  *       reponse, ce qui ne doit jamais toucher une partie payante.</li>
- *   <li>{@link #QUESTIONS} questions, des plus faciles aux plus difficiles, d'abord celles que
- *       le joueur n'a jamais vues en entrainement.</li>
+ *   <li>Questions par partie reglables ({@code app.practice.questions}, 5 par defaut, de
+ *       {@link #MIN_QUESTIONS} a {@link #MAX_QUESTIONS}) ; un sujet peut avoir sa propre valeur
+ *       ({@code categories.practice_questions}). Un sujet qui a moins de questions publiees
+ *       donne une partie plus courte ; sous {@link #MIN_QUESTIONS}, il est masque. Des plus
+ *       faciles aux plus difficiles, d'abord celles que le joueur n'a jamais vues.</li>
  *   <li>Pas de chrono impose par le serveur : rien a gagner, rien a proteger.</li>
  *   <li>Limite de parties par jour (heure d'Haiti), {@code app.practice.daily_limit}, pour
  *       que l'XP ne se cultive pas a l'infini. Une partie non terminee se reprend sans
@@ -61,7 +64,9 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class PracticeService {
 
-    public static final int QUESTIONS = 5;
+    public static final int DEFAULT_QUESTIONS = 5;
+    public static final int MIN_QUESTIONS = 3;
+    public static final int MAX_QUESTIONS = 30;
     public static final int DEFAULT_DAILY_LIMIT = 3;
     public static final int MAX_DAILY_LIMIT = 50;
 
@@ -78,9 +83,12 @@ public class PracticeService {
      * Un sujet propose. dailyLimit / remainingToday : limite qui s'applique a ce sujet (la
      * sienne, ou la limite globale partagee) et parties restantes aujourd'hui.
      * offer : quiz solo payant relie (freemium), null sans freemium ou sans quiz jouable.
+     * questionsPerGame : questions d'une partie sur ce sujet (le reglage, ou moins si le sujet
+     * n'en a pas assez).
      */
     public record Subject(Long id, String name, String imageUrl, long questionCount, long practicedCount,
-            boolean ownLimit, int dailyLimit, int remainingToday, FreemiumService.Offer offer) {
+            boolean ownLimit, int dailyLimit, int remainingToday, FreemiumService.Offer offer,
+            int questionsPerGame) {
     }
 
     /**
@@ -119,9 +127,25 @@ public class PracticeService {
         return (int) Math.max(0, Math.min(MAX_DAILY_LIMIT, value));
     }
 
+    /** Questions par partie, valeur globale (sujets sans valeur propre). */
+    public int questions() {
+        long value = settingsService.getLong(SettingKeys.APP_PRACTICE_QUESTIONS, DEFAULT_QUESTIONS);
+        return clampQuestions(value);
+    }
+
+    private static int clampQuestions(long value) {
+        return (int) Math.max(MIN_QUESTIONS, Math.min(MAX_QUESTIONS, value));
+    }
+
+    /** Questions par partie sur un sujet : sa valeur propre, sinon la valeur globale. */
+    private int questionsFor(SubjectRules rule, int global) {
+        return rule.ownQuestions() != null ? rule.ownQuestions() : global;
+    }
+
     @Transactional(readOnly = true)
     public Overview overview(Long userId) {
         int limit = dailyLimit();
+        int globalQuestions = questions();
         int today = startedToday(userId, null);
         boolean freemium = freemiumService.enabled();
         Map<Long, SubjectRules> rules = rules();
@@ -130,7 +154,7 @@ public class PracticeService {
         for (Category category : categories) {
             long published = questionRepository.findByCategoryIdAndStatus(category.getId(),
                     QuestionStatus.PUBLISHED, Pageable.ofSize(1)).getTotalElements();
-            if (published < QUESTIONS) {
+            if (published < MIN_QUESTIONS) {
                 continue;
             }
             Long practiced = jdbc.queryForObject("SELECT COUNT(*) FROM practice_sessions "
@@ -144,7 +168,8 @@ public class PracticeService {
             subjects.add(new Subject(category.getId(), category.getName(),
                     category.getMedia() == null ? null : category.getMedia().getUrl(), published,
                     practiced == null ? 0 : practiced, rule.ownLimit() != null, subjectLimit,
-                    Math.max(0, subjectLimit - subjectToday), offer));
+                    Math.max(0, subjectLimit - subjectToday), offer,
+                    (int) Math.min(published, questionsFor(rule, globalQuestions))));
         }
         return new Overview(limit, today, Math.max(0, limit - today), ongoing(userId), freemium, subjects);
     }
@@ -172,7 +197,8 @@ public class PracticeService {
                     Timestamp.from(Instant.now()), ongoing);
         }
 
-        Integer own = rules().getOrDefault(category.getId(), SubjectRules.NONE).ownLimit();
+        SubjectRules rule = rules().getOrDefault(category.getId(), SubjectRules.NONE);
+        Integer own = rule.ownLimit();
         int limit = own != null ? own : dailyLimit();
         if (startedToday(userId, own != null ? category.getId() : null) >= limit) {
             throw new ApiException(ErrorCode.PRACTICE_DAILY_LIMIT, own != null
@@ -180,8 +206,8 @@ public class PracticeService {
                     : "Tu as fait tes " + limit + " entrainements du jour. Reviens demain !");
         }
 
-        List<Long> picked = draw(userId, category.getId());
-        if (picked.size() < QUESTIONS) {
+        List<Long> picked = draw(userId, category.getId(), questionsFor(rule, questions()));
+        if (picked.size() < MIN_QUESTIONS) {
             throw new ApiException(ErrorCode.GAME_NOT_PLAYABLE,
                     "Ce sujet n'a pas encore assez de questions pour s'entrainer.");
         }
@@ -257,19 +283,25 @@ public class PracticeService {
                 .stream().findFirst().orElse(null);
     }
 
-    /** Limite propre (null = limite globale) et quiz solo relie de chaque sujet d'entrainement. */
-    private record SubjectRules(Integer ownLimit, Long quizId) {
-        static final SubjectRules NONE = new SubjectRules(null, null);
+    /**
+     * Limite propre, questions par partie (null = valeur globale) et quiz solo relie de chaque
+     * sujet d'entrainement.
+     */
+    private record SubjectRules(Integer ownLimit, Integer ownQuestions, Long quizId) {
+        static final SubjectRules NONE = new SubjectRules(null, null, null);
     }
 
     private Map<Long, SubjectRules> rules() {
         Map<Long, SubjectRules> rules = new HashMap<>();
-        jdbc.query("SELECT id, practice_daily_limit, practice_quiz_id FROM categories WHERE practice_enabled = TRUE",
+        jdbc.query("SELECT id, practice_daily_limit, practice_questions, practice_quiz_id FROM categories "
+                + "WHERE practice_enabled = TRUE",
                 rs -> {
                     Integer own = rs.getObject(2, Integer.class);
+                    Integer ownQuestions = rs.getObject(3, Integer.class);
                     rules.put(rs.getLong(1), new SubjectRules(
                             own == null ? null : Math.max(0, Math.min(MAX_DAILY_LIMIT, own)),
-                            rs.getObject(3, Long.class)));
+                            ownQuestions == null ? null : clampQuestions(ownQuestions),
+                            rs.getObject(4, Long.class)));
                 });
         return rules;
     }
@@ -297,10 +329,10 @@ public class PracticeService {
     }
 
     /**
-     * {@link #QUESTIONS} questions publiees du sujet : jamais vues en entrainement d'abord,
+     * {@code count} questions publiees du sujet (moins s'il n'en a pas assez) : jamais vues en entrainement d'abord,
      * puis les plus anciennement vues. Ordre de la partie : facile, moyen, difficile.
      */
-    private List<Long> draw(Long userId, Long categoryId) {
+    private List<Long> draw(Long userId, Long categoryId, int count) {
         List<Question> published = questionRepository
                 .findByCategoryIdAndStatus(categoryId, QuestionStatus.PUBLISHED, Pageable.unpaged())
                 .getContent();
@@ -320,8 +352,8 @@ public class PracticeService {
         Collections.shuffle(fresh, random);
         old.sort(Comparator.comparing(q -> seen.get(q.getId())));
 
-        List<Question> picked = new ArrayList<>(fresh.subList(0, Math.min(QUESTIONS, fresh.size())));
-        for (int i = 0; picked.size() < QUESTIONS && i < old.size(); i++) {
+        List<Question> picked = new ArrayList<>(fresh.subList(0, Math.min(count, fresh.size())));
+        for (int i = 0; picked.size() < count && i < old.size(); i++) {
             picked.add(old.get(i));
         }
         picked.sort(Comparator.comparing(q -> level(q.getDifficulty())));

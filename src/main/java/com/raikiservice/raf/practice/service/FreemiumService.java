@@ -66,8 +66,11 @@ public class FreemiumService {
     private final NotificationService notificationService;
     private final AuditService auditService;
 
-    /** Reglages globaux ; dailyLimit = entrainements par jour des sujets sans limite propre. */
-    public record Config(boolean enabled, int reminderAfter, int dailyLimit) {
+    /**
+     * Reglages globaux ; dailyLimit = entrainements par jour des sujets sans limite propre,
+     * questions = questions par partie des sujets sans valeur propre.
+     */
+    public record Config(boolean enabled, int reminderAfter, int dailyLimit, int questions) {
     }
 
     /** Quiz solo payant propose au joueur, avec les valeurs qu'il paiera et jouera. */
@@ -75,9 +78,13 @@ public class FreemiumService {
             Integer cashbackPercent) {
     }
 
-    /** Back-office : un sujet d'entrainement, sa limite propre et son quiz relie. */
-    public record SubjectSetting(Long categoryId, String name, boolean active, Integer dailyLimit, Long quizId,
-            String quizTitle, String quizStatus, boolean quizOffered) {
+    /**
+     * Back-office : un sujet d'entrainement, sa limite propre, ses questions par partie
+     * (null = valeur globale), ses questions publiees et son quiz relie.
+     */
+    public record SubjectSetting(Long categoryId, String name, boolean active, Integer dailyLimit,
+            Integer questions, long publishedQuestions, Long quizId, String quizTitle, String quizStatus,
+            boolean quizOffered) {
     }
 
     /** Back-office : quiz solo qu'on peut relier a un sujet. */
@@ -115,7 +122,9 @@ public class FreemiumService {
         int reminderAfter = after < 1 || after > MAX_REMINDER_AFTER ? DEFAULT_REMINDER_AFTER : (int) after;
         long limit = settingsService.getLong(SettingKeys.APP_PRACTICE_DAILY_LIMIT, PracticeService.DEFAULT_DAILY_LIMIT);
         int dailyLimit = (int) Math.max(0, Math.min(PracticeService.MAX_DAILY_LIMIT, limit));
-        return new Config(enabled(), reminderAfter, dailyLimit);
+        long questions = settingsService.getLong(SettingKeys.APP_PRACTICE_QUESTIONS, PracticeService.DEFAULT_QUESTIONS);
+        int perGame = (int) Math.max(PracticeService.MIN_QUESTIONS, Math.min(PracticeService.MAX_QUESTIONS, questions));
+        return new Config(enabled(), reminderAfter, dailyLimit, perGame);
     }
 
     /** Chaque valeur changee est tracee par SettingsService. */
@@ -129,6 +138,7 @@ public class FreemiumService {
             throw new ApiException(ErrorCode.SETTING_INVALID,
                     "Les entrainements par jour doivent etre entre 1 et " + PracticeService.MAX_DAILY_LIMIT + ".");
         }
+        checkQuestions(config.questions(), "Les questions par entrainement");
         Config current = config();
         if (current.enabled() != config.enabled()) {
             settingsService.update(adminId, SettingKeys.APP_FREEMIUM_ENABLED, String.valueOf(config.enabled()));
@@ -140,18 +150,24 @@ public class FreemiumService {
         if (current.dailyLimit() != config.dailyLimit()) {
             settingsService.update(adminId, SettingKeys.APP_PRACTICE_DAILY_LIMIT, String.valueOf(config.dailyLimit()));
         }
+        if (current.questions() != config.questions()) {
+            settingsService.update(adminId, SettingKeys.APP_PRACTICE_QUESTIONS, String.valueOf(config.questions()));
+        }
         return config();
     }
 
     @Transactional(readOnly = true)
     public List<SubjectSetting> subjects() {
-        return jdbc.query("SELECT c.id, c.name, c.active, c.practice_daily_limit, c.practice_quiz_id, "
-                + "q.title, q.status FROM categories c LEFT JOIN quizzes q ON q.id = c.practice_quiz_id "
+        return jdbc.query("SELECT c.id, c.name, c.active, c.practice_daily_limit, c.practice_questions, "
+                + "(SELECT COUNT(*) FROM questions qu WHERE qu.category_id = c.id AND qu.status = 'PUBLISHED'), "
+                + "c.practice_quiz_id, q.title, q.status FROM categories c "
+                + "LEFT JOIN quizzes q ON q.id = c.practice_quiz_id "
                 + "WHERE c.practice_enabled = TRUE ORDER BY c.name",
                 (rs, row) -> {
-                    Long quizId = rs.getObject(5, Long.class);
+                    Long quizId = rs.getObject(7, Long.class);
                     return new SubjectSetting(rs.getLong(1), rs.getString(2), rs.getBoolean(3),
-                            rs.getObject(4, Integer.class), quizId, rs.getString(6), rs.getString(7),
+                            rs.getObject(4, Integer.class), rs.getObject(5, Integer.class), rs.getLong(6),
+                            quizId, rs.getString(8), rs.getString(9),
                             quizId != null && offerable(quizRepository.findById(quizId).orElse(null)));
                 });
     }
@@ -165,11 +181,12 @@ public class FreemiumService {
     }
 
     /**
-     * Limite propre (null = valeur globale) et quiz relie (null = aucun) d'un sujet
-     * d'entrainement.
+     * Limite propre, questions par partie (null = valeur globale) et quiz relie (null =
+     * aucun) d'un sujet d'entrainement.
      */
     @Transactional
-    public SubjectSetting setSubject(Long adminId, Long categoryId, Integer dailyLimit, Long quizId) {
+    public SubjectSetting setSubject(Long adminId, Long categoryId, Integer dailyLimit, Integer questions,
+            Long quizId) {
         Boolean practice = jdbc.query("SELECT practice_enabled FROM categories WHERE id = ?",
                 (rs, row) -> rs.getBoolean(1), categoryId).stream().findFirst().orElse(null);
         if (practice == null) {
@@ -182,6 +199,9 @@ public class FreemiumService {
             throw new ApiException(ErrorCode.VALIDATION_ERROR,
                     "La limite du sujet doit etre entre 1 et " + PracticeService.MAX_DAILY_LIMIT + ".");
         }
+        if (questions != null) {
+            checkQuestions(questions, "Les questions par entrainement du sujet");
+        }
         if (quizId != null) {
             Quiz quiz = quizRepository.findById(quizId).orElseThrow(() -> ApiException.notFound("Quiz"));
             if (!quiz.isSolo() || quiz.isTest() || quiz.getStatus() == QuizStatus.FINISHED
@@ -190,12 +210,20 @@ public class FreemiumService {
                         "Seul un quiz solo en cours ou en preparation (hors test) peut etre relie.");
             }
         }
-        jdbc.update("UPDATE categories SET practice_daily_limit = ?, practice_quiz_id = ? WHERE id = ?",
-                dailyLimit, quizId, categoryId);
+        jdbc.update("UPDATE categories SET practice_daily_limit = ?, practice_questions = ?, practice_quiz_id = ? "
+                + "WHERE id = ?", dailyLimit, questions, quizId, categoryId);
         auditService.record(adminId, "PRACTICE_SUBJECT_FREEMIUM_CHANGED", "Category", String.valueOf(categoryId),
-                null, "limite=" + (dailyLimit == null ? "globale" : dailyLimit) + ", quiz="
+                null, "limite=" + (dailyLimit == null ? "globale" : dailyLimit) + ", questions="
+                        + (questions == null ? "globale" : questions) + ", quiz="
                         + (quizId == null ? "aucun" : quizId));
         return subjects().stream().filter(s -> s.categoryId().equals(categoryId)).findFirst().orElseThrow();
+    }
+
+    private static void checkQuestions(int questions, String label) {
+        if (questions < PracticeService.MIN_QUESTIONS || questions > PracticeService.MAX_QUESTIONS) {
+            throw new ApiException(ErrorCode.VALIDATION_ERROR, label + " doivent etre entre "
+                    + PracticeService.MIN_QUESTIONS + " et " + PracticeService.MAX_QUESTIONS + ".");
+        }
     }
 
     // --- Joueur ------------------------------------------------------------------
