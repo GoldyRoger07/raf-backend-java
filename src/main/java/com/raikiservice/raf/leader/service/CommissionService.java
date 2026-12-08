@@ -162,6 +162,38 @@ public class CommissionService {
                 line.amountHtg(), line.leaderId());
     }
 
+    /**
+     * Paiement d'un abonnement par un joueur rattache a un leader : le leader touche le
+     * pourcentage global des abonnements (pas celui de son profil) sur les credits payes.
+     * Jamais sur un abonnement offert (rien de paye), ni pour un compte de test.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void paySubscriptionCommission(Long playerId, Long eventId, long creditsPaid, BigDecimal percent) {
+        if (creditsPaid <= 0 || percent == null || percent.signum() <= 0) {
+            return;
+        }
+        Boolean test = jdbc.queryForObject("SELECT is_test FROM users WHERE id = ?", Boolean.class, playerId);
+        if (Boolean.TRUE.equals(test)) {
+            return;
+        }
+        long rate = walletService.htgRate();
+        List<Long> leaders = jdbc.query(ELIGIBLE_LEADER + " AND lp.player_id = ?",
+                (rs, row) -> rs.getLong("leader_id"), playerId);
+        if (leaders.isEmpty()) {
+            return;
+        }
+        long amount = amount(creditsPaid, rate, percent);
+        if (amount <= 0) {
+            return;
+        }
+        Line line = new Line(leaders.get(0), playerId, "subscription:" + eventId, creditsPaid, percent, amount);
+        WalletTransaction credit = walletService.credit(line.leaderId(), BalanceType.WINNINGS, amount,
+                WalletTransactionType.COMMISSION, "SubscriptionEvent", String.valueOf(eventId),
+                "commission:subscription:" + eventId, "Commission - abonnement d'un filleul");
+        insert(line, "SUBSCRIPTION", null, null, rate, credit.getId());
+        log.info("Abonnement {} : commission de {} HTG au leader {}", eventId, amount, line.leaderId());
+    }
+
     /** Credits x taux x pourcentage / 100, arrondi a la gourde inferieure. */
     static long amount(long credits, long rate, BigDecimal percent) {
         return BigDecimal.valueOf(credits).multiply(BigDecimal.valueOf(rate)).multiply(percent)

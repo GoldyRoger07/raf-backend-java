@@ -111,6 +111,13 @@ public final class SettingKeys {
     public static final String APP_BOUNTY_NAME = "app.bounty.name";
     public static final String APP_BOUNTY_SUBTITLE = "app.bounty.subtitle";
     public static final String APP_BOUNTY_AUTO_PAYOUT = "app.bounty.auto_payout";
+    /**
+     * Abonnements (SubscriptionService) : « Mode abonnement », coupe par defaut ; commission
+     * des leaders sur les abonnements de leurs filleuls (%) ; rappel N jours avant l'echeance.
+     */
+    public static final String APP_SUBSCRIPTION_ENABLED = "app.subscription.enabled";
+    public static final String APP_SUBSCRIPTION_LEADER_PERCENT = "app.subscription.leader_percent";
+    public static final String APP_SUBSCRIPTION_REMINDER_DAYS = "app.subscription.reminder_days";
     private static final String APP_PREFIX = "app.";
 
     /** Parametre gere par son propre ecran, hors de la liste des parametres entiers. */

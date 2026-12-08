@@ -178,6 +178,8 @@ final class ReconciliationQueries {
                                         WHERE b.payout_transaction_id = t.id))
                    OR (t.type = 'COMMISSION'
                         AND NOT EXISTS (SELECT 1 FROM leader_commissions b WHERE b.transaction_id = t.id))
+                   OR (t.type = 'SUBSCRIPTION'
+                        AND NOT EXISTS (SELECT 1 FROM subscription_events b WHERE b.transaction_id = t.id))
                    OR (t.type = 'INVITE_BONUS'
                         AND NOT EXISTS (SELECT 1 FROM leader_invite_bonuses b WHERE b.transaction_id = t.id))
                    OR (t.type = 'LEADER_TRANSFER_OUT'

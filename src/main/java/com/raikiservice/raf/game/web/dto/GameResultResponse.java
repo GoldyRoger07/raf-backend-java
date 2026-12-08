@@ -16,6 +16,9 @@ import com.raikiservice.raf.quiz.domain.GameMode;
  * {@code cashbackCredits} : credits rendus pour un quasi sans-faute, null sinon.
  * {@code keyFound} : cle de la chasse gagnee par cette partie, a la fin de celle-ci
  * seulement (null dans l'historique).
+ * {@code subscriptionTeaser} : mode abonnement, sans-faute d'un joueur au plan Gratuit
+ * pendant une chasse aux cles : l'app l'invite a s'abonner, sans dire si le quiz avait
+ * une cle.
  */
 public record GameResultResponse(
         Long sessionId,
@@ -31,13 +34,19 @@ public record GameResultResponse(
         boolean won,
         Long prizeHtg,
         Integer cashbackCredits,
-        KeyFound keyFound) {
+        KeyFound keyFound,
+        boolean subscriptionTeaser) {
 
     public static GameResultResponse from(GameSession session, Integer bestScore) {
-        return from(session, bestScore, null);
+        return from(session, bestScore, null, false);
     }
 
     public static GameResultResponse from(GameSession session, Integer bestScore, KeyFound keyFound) {
+        return from(session, bestScore, keyFound, false);
+    }
+
+    public static GameResultResponse from(GameSession session, Integer bestScore, KeyFound keyFound,
+            boolean subscriptionTeaser) {
         return new GameResultResponse(
                 session.getId(),
                 session.getQuiz().getId(),
@@ -52,6 +61,7 @@ public record GameResultResponse(
                 session.isWon(),
                 session.isWon() ? session.getPrizeHtg() : null,
                 session.getCashbackCredits(),
-                keyFound);
+                keyFound,
+                subscriptionTeaser);
     }
 }

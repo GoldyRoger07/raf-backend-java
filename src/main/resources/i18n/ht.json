@@ -215,5 +215,19 @@
   "Clés cachées dans les quiz solo : {}. Le premier joueur qui les réunit toutes remporte {} HTG. Indices et classement dans l'Actualité.": "Kantite kle ki kache nan quiz solo yo : {0}. Premye jwè ki rasanble yo tout ap genyen {1} HTG. Endis ak klasman yo nan Aktyalite.",
   "La Chasse aux Clés": "Lachas Kle yo",
   "🗝️ {} continue !": "🗝️ {0} kontinye !",
-  "La victoire annoncée n'a pas été validée par l'équipe RAF. La chasse reprend : prime de {} HTG.": "Ekip RAF la pa valide viktwa nou te anonse a. Lachas la rekòmanse : prim {0} HTG."
+  "La victoire annoncée n'a pas été validée par l'équipe RAF. La chasse reprend : prime de {} HTG.": "Ekip RAF la pa valide viktwa nou te anonse a. Lachas la rekòmanse : prim {0} HTG.",
+  "Les abonnements ne sont pas encore ouverts.": "Abònman yo poko louvri.",
+  "Tu es deja au plan Gratuit.": "Ou deja nan plan Gratis la.",
+  "Tu as deja ce plan.": "Ou deja gen plan sa a.",
+  "Ce plan n'est plus propose.": "Plan sa a pa disponib ankò.",
+  "Aucun changement de plan n'est programme.": "Pa gen okenn chanjman plan ki pwograme.",
+  "Tu n'as pas d'abonnement en cours.": "Ou pa gen abònman kounye a.",
+  "Ce code promo n'est pas valable.": "Kòd pwomo sa a pa valab.",
+  "Tu as deja utilise ce code promo.": "Ou deja itilize kòd pwomo sa a.",
+  "Ce code donne une reduction : choisis un plan et saisis-le au moment de payer.": "Kòd sa a bay yon rabè : chwazi yon plan epi mete l lè w ap peye.",
+  "Ce code offre des jours d'abonnement : saisis-le dans « J'ai un code ».": "Kòd sa a bay jou abònman gratis : mete l nan « Mwen gen yon kòd ».",
+  "Ce code donne une reduction : saisis-le au moment de payer un plan.": "Kòd sa a bay yon rabè : mete l lè w ap peye yon plan.",
+  "Une reduction s'applique au premier mois d'un plan, sans abonnement en cours.": "Yon rabè valab pou premye mwa yon plan, lè ou pa gen abònman.",
+  "Ce code promo vaut pour le plan {} seulement.": "Kòd pwomo sa a valab pou plan {0} sèlman.",
+  "Ce code offre le plan {} : il s'utilise sans abonnement en cours ou avec ce meme plan.": "Kòd sa a bay plan {0} : ou ka itilize l si ou pa gen abònman oswa si ou gen menm plan an."
 }

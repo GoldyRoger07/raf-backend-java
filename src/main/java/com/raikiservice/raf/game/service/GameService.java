@@ -57,6 +57,7 @@ import com.raikiservice.raf.question.domain.Question;
 import com.raikiservice.raf.question.domain.QuestionChoice;
 import com.raikiservice.raf.question.domain.QuestionType;
 import com.raikiservice.raf.question.repository.QuestionRepository;
+import com.raikiservice.raf.subscription.service.SubscriptionService;
 import com.raikiservice.raf.question.service.CategoryService;
 import com.raikiservice.raf.quiz.domain.DifficultyMix;
 import com.raikiservice.raf.quiz.domain.GameMode;
@@ -152,6 +153,7 @@ public class GameService {
     private final AntiFraudService antiFraudService;
     private final BountyService bountyService;
     private final SoloDailyPlaysService soloDailyPlaysService;
+    private final SubscriptionService subscriptionService;
 
     // --- Demarrage ------------------------------------------------------------
 
@@ -312,12 +314,17 @@ public class GameService {
         // Joueur suspecte de fraude (lui ou un compte lie) : valeurs durcies de son profil,
         // affichees telles quelles dans l'app, et pas de partie offerte (FirstSoloOfferService).
         Optional<SoloAdjustment> adjustment = fraudProfileService.adjustmentFor(userId);
+        // Mode abonnement : partie gratuite, parties par jour du plan du joueur (le plafond
+        // d'un profil fraudeur s'applique toujours), pas de prime de sans-faute.
+        Optional<SubscriptionService.Plan> plan = subscriptionService.planInMode(userId);
 
         // Limite du jour sur ce sujet, partagee par le groupe de comptes lies et l'appareil.
         // L'appareil du lancement entre dans le groupe avant le controle : le filtre
         // d'authentification l'a peut-etre deja note, mais pas forcement dans cette base.
         deviceLinkService.record(userId, deviceId, now);
-        int limit = soloDailyPlaysService.limitFor(quiz, adjustment);
+        int limit = plan.isPresent()
+                ? adjustment.map(a -> a.dailyPlays(plan.get().dailyPlays())).orElse(plan.get().dailyPlays())
+                : soloDailyPlaysService.limitFor(quiz, adjustment);
         DeviceLinkService.SoloPlays plays = soloDailyPlaysService.played(userId, deviceId, subject.getId(), day);
         if (SoloDailyPlaysService.reached(limit, plays.total())) {
             if (SoloDailyPlaysService.reached(limit, plays.own())) {
@@ -346,21 +353,24 @@ public class GameService {
         // (joueur, sujet, jour, numero) refuse alors la seconde partie (409).
         // Premiere partie solo offerte (interrupteur App joueur) : pas de debit, prix complet.
         // Reservee en dernier, apres tous les refus : une partie refusee ne la consomme pas.
-        int price = adjustment.map(a -> a.price(quiz.getTicketPriceCredits())).orElse(quiz.getTicketPriceCredits());
+        int price = plan.isPresent() ? 0
+                : adjustment.map(a -> a.price(quiz.getTicketPriceCredits())).orElse(quiz.getTicketPriceCredits());
+        Long shownPrize = plan.isPresent() ? null : quiz.getSoloPrizeHtg();
         int plannedQuestions = adjustment.map(a -> a.questions(quiz.getQuestionsPerGame()))
                 .orElse(quiz.getQuestionsPerGame());
         int plannedSeconds = adjustment.map(a -> a.questionSeconds(quiz.getQuestionDurationSeconds()))
                 .orElse(quiz.getQuestionDurationSeconds());
         // Regles changees depuis que le joueur a ouvert l'ecran : rien n'est debite.
         if (seen != null && ((seen.priceCredits() != null && seen.priceCredits() != price)
-                || (seen.prizeHtg() != null && !seen.prizeHtg().equals(quiz.getSoloPrizeHtg()))
+                || (seen.prizeHtg() != null && !seen.prizeHtg().equals(shownPrize))
                 || (seen.questions() != null && seen.questions() != plannedQuestions)
                 || (seen.questionSeconds() != null && seen.questionSeconds() != plannedSeconds))) {
             throw new ApiException(ErrorCode.SOLO_TERMS_CHANGED);
         }
-        boolean offered = !quiz.isFree() && firstSoloOfferService.claim(user);
+        boolean paying = plan.isEmpty() && !quiz.isFree();
+        boolean offered = paying && firstSoloOfferService.claim(user);
         WalletTransaction entry = null;
-        if (!quiz.isFree() && !offered) {
+        if (paying && !offered) {
             entry = walletService.debit(
                     userId,
                     BalanceType.CREDIT,
@@ -393,8 +403,9 @@ public class GameService {
         // Offerte : prix d'entree a 0, donc ni debit attendu ni commission de leader.
         session.setEntryPriceCredits(offered ? 0 : price);
         session.setEntryTransactionId(entry == null ? null : entry.getId());
-        // Le gain du sans-faute ne change pas, meme pour un joueur suspecte.
-        session.setPrizeHtg(quiz.getSoloPrizeHtg());
+        // Le gain du sans-faute ne change pas, meme pour un joueur suspecte. Aucun en mode abonnement.
+        session.setPrizeHtg(plan.isPresent() ? 0L : quiz.getSoloPrizeHtg());
+        session.setSubscriptionPlan(plan.map(SubscriptionService.Plan::code).orElse(null));
         int questionCount = quiz.getQuestionsPerGame();
         if (adjustment.isPresent()) {
             session.setQuestionDurationSeconds(adjustment.get().questionSeconds(quiz.getQuestionDurationSeconds()));
@@ -1007,7 +1018,9 @@ public class GameService {
             // le verrou du quiz est pris avant celui du portefeuille, dans le meme
             // ordre qu'au lancement d'une partie. Un compte de test ne ferme qu'un
             // quiz de test, comme en groupe pour le seuil de cloture.
-            if (perfect && (!session.isTest()
+            // Mode abonnement : pas de prime, le quiz reste ouvert.
+            boolean subscriptionGame = session.getSubscriptionPlan() != null;
+            if (perfect && !subscriptionGame && (!session.isTest()
                     || quizRepository.findTestFlag(session.getQuiz().getId()).orElse(false))) {
                 quizService.closeSoloOnPerfect(session.getQuiz().getId(), session.getId());
             }
@@ -1015,7 +1028,9 @@ public class GameService {
             if (perfect && !session.isTest()) {
                 // Chasse aux cles : verrou de la prime avant celui du portefeuille.
                 bountyService.collect(session);
-                payPrize(session);
+                if (!subscriptionGame) {
+                    payPrize(session);
+                }
                 // Ajout automatique a la liste anti-fraude : sans-faute payants seulement.
                 // Celui-ci est paye ; l'anti-fraude touchera les parties suivantes.
                 if (session.getEntryPriceCredits() != null && session.getEntryPriceCredits() > 0) {
@@ -1024,7 +1039,7 @@ public class GameService {
             } else {
                 // Une seule erreur : une part du prix d'entree rendue en credits, si les
                 // reglages le prevoient (jamais apres une intervention de l'anti-fraude).
-                if (!perfect) {
+                if (!perfect && !subscriptionGame) {
                     soloCashbackService.payIfNearPerfect(session, totalQuestions,
                             correctQuestionIds.size(), antiFraudVoided);
                 }
@@ -1160,8 +1175,13 @@ public class GameService {
         Integer best = gameSessionRepository
                 .bestScore(session.getQuiz().getId(), userId)
                 .orElse(null);
-        return GameResultResponse.from(session, best,
-                session.isSolo() && session.isPerfect() ? bountyService.foundInSession(session.getId()) : null);
+        boolean perfectSolo = session.isSolo() && session.isPerfect();
+        var keyFound = perfectSolo ? bountyService.foundInSession(session.getId()) : null;
+        // Sans-faute au plan Gratuit pendant une chasse : invitation a s'abonner (meme sans cle dans ce quiz).
+        boolean teaser = perfectSolo && keyFound == null && session.getSubscriptionPlan() != null
+                && !session.isTest() && !subscriptionService.plan(session.getSubscriptionPlan()).bounty()
+                && bountyService.running();
+        return GameResultResponse.from(session, best, keyFound, teaser);
     }
 
     // --- Consultation ---------------------------------------------------------

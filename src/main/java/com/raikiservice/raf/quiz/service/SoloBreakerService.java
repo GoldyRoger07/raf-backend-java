@@ -68,6 +68,7 @@ public class SoloBreakerService {
     private final AuditService auditService;
     private final NotificationService notificationService;
     private final TransactionTemplate transactionTemplate;
+    private final com.raikiservice.raf.subscription.service.SubscriptionService subscriptionService;
 
     public record Config(boolean enabled, int windowGames, int minGames, int maxPayoutPercent) {
     }
@@ -178,7 +179,8 @@ public class SoloBreakerService {
      */
     public CheckResult checkAll() {
         Config config = config();
-        if (!config.enabled()) {
+        // Mode abonnement : le solo ne rapporte plus de prime, le disjoncteur est en veille.
+        if (!config.enabled() || subscriptionService.enabled()) {
             return new CheckResult(List.of());
         }
         List<Long> tripped = new ArrayList<>();

@@ -34,6 +34,8 @@ import com.raikiservice.raf.game.domain.GameSession;
 import com.raikiservice.raf.game.service.SoloLeaderboardService;
 import com.raikiservice.raf.notification.service.NotificationMessages;
 import com.raikiservice.raf.notification.service.NotificationService;
+import com.raikiservice.raf.subscription.service.SubscriptionActivatedEvent;
+import com.raikiservice.raf.subscription.service.SubscriptionService;
 import com.raikiservice.raf.wallet.domain.BalanceType;
 import com.raikiservice.raf.wallet.domain.WalletTransaction;
 import com.raikiservice.raf.wallet.domain.WalletTransactionType;
@@ -46,6 +48,7 @@ import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.event.TransactionalEventListener;
 
 /**
  * La Chasse aux Cles, facon Ready Player One.
@@ -94,6 +97,7 @@ public class BountyService {
     private final WalletService walletService;
     private final NotificationService notificationService;
     private final AuditService auditService;
+    private final SubscriptionService subscriptionService;
 
     // =================================================================================
     // Collecte (fin d'une partie solo)
@@ -108,8 +112,15 @@ public class BountyService {
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public KeyFound collect(GameSession session) {
-        if (!session.isSolo() || !session.isPerfect() || session.isTest()
-                || session.getEntryPriceCredits() == null || session.getEntryPriceCredits() <= 0) {
+        if (!session.isSolo() || !session.isPerfect() || session.isTest()) {
+            return null;
+        }
+        if (session.getSubscriptionPlan() != null) {
+            // Mode abonnement : partie lancee avec un plan qui donne droit a la chasse.
+            if (!subscriptionService.plan(session.getSubscriptionPlan()).bounty()) {
+                return null;
+            }
+        } else if (session.getEntryPriceCredits() == null || session.getEntryPriceCredits() <= 0) {
             return null;
         }
         Long quizId = session.getQuiz().getId();
@@ -205,18 +216,22 @@ public class BountyService {
         if (total == 0) {
             return false;
         }
-        List<Long> winners = jdbc.query("""
+        List<Long> candidates = jdbc.query("""
                 SELECT f.user_id FROM bounty_key_finds f
                 WHERE f.bounty_id = ?
                 GROUP BY f.user_id
                 HAVING COUNT(*) = ?
                 ORDER BY MAX(f.found_at) ASC, f.user_id ASC
-                LIMIT 1
                 """, (rs, row) -> rs.getLong("user_id"), bountyId, total);
-        if (winners.isEmpty()) {
+        // Mode abonnement : les cles d'un joueur sans abonnement sont en pause, il ne peut
+        // pas gagner tant qu'il n'est pas reabonne (SubscriptionActivatedEvent).
+        boolean subscriptionMode = subscriptionService.enabled();
+        Long winnerId = candidates.stream()
+                .filter(id -> !subscriptionMode || subscriptionService.currentPlan(id).bounty())
+                .findFirst().orElse(null);
+        if (winnerId == null) {
             return false;
         }
-        Long winnerId = winners.get(0);
         jdbc.update("""
                 UPDATE bounties SET status = 'WON', winner_user_id = ?, finished_at = ?, payout_status = 'PENDING',
                        updated_at = ?
@@ -235,6 +250,27 @@ public class BountyService {
             payLocked(null, bountyId);
         }
         return true;
+    }
+
+    /** Une chasse est-elle en cours ? (invitation a s'abonner apres un sans-faute gratuit) */
+    @Transactional(readOnly = true)
+    public boolean running() {
+        return count("SELECT COUNT(*) FROM bounties WHERE status = 'RUNNING'") > 0;
+    }
+
+    /**
+     * Un joueur reprend un plan qui donne droit a la chasse : s'il avait deja toutes les
+     * cles (en pause), il peut gagner maintenant. Apres le commit de l'abonnement, dans sa
+     * propre transaction : jamais sous les verrous du portefeuille.
+     */
+    @TransactionalEventListener
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void onSubscriptionActivated(SubscriptionActivatedEvent event) {
+        List<Long> running = jdbc.query("SELECT id FROM bounties WHERE status = 'RUNNING' FOR UPDATE",
+                (rs, row) -> rs.getLong("id"));
+        for (Long id : running) {
+            completeIfWon(id, Instant.now());
+        }
     }
 
     // =================================================================================
@@ -263,13 +299,25 @@ public class BountyService {
     }
 
     private PlayerBounty playerBounty(Long id, Long viewerId) {
+        // Mode abonnement : 2e indice pour les abonnes, 3e pour le plan le plus haut. Les
+        // indices caches sont seulement comptes (pour inviter a s'abonner).
+        boolean subscriptionMode = subscriptionService.enabled();
+        int level = !subscriptionMode ? 1 : viewerId == null ? 1 : subscriptionService.currentPlan(viewerId).hintLevel();
         List<PlayerKey> keys = jdbc.query("""
-                SELECT k.position, k.name, k.color, k.hint,
+                SELECT k.position, k.name, k.color, k.hint, k.hint2, k.hint3,
                        EXISTS (SELECT 1 FROM bounty_key_finds f WHERE f.key_id = k.id AND f.user_id = ?) AS mine,
                        (SELECT COUNT(*) FROM bounty_key_finds f WHERE f.key_id = k.id) AS found
                 FROM bounty_keys k WHERE k.bounty_id = ? ORDER BY k.position
-                """, (rs, row) -> new PlayerKey(rs.getInt("position"), rs.getString("name"), rs.getString("color"),
-                rs.getString("hint"), rs.getBoolean("mine"), rs.getInt("found")), viewerId, id);
+                """, (rs, row) -> {
+                    String hint2 = rs.getString("hint2");
+                    String hint3 = rs.getString("hint3");
+                    int locked = !subscriptionMode ? 0
+                            : (hint2 != null && level < 2 ? 1 : 0) + (hint3 != null && level < 3 ? 1 : 0);
+                    return new PlayerKey(rs.getInt("position"), rs.getString("name"), rs.getString("color"),
+                            rs.getString("hint"), rs.getBoolean("mine"), rs.getInt("found"),
+                            subscriptionMode && level >= 2 ? hint2 : null,
+                            subscriptionMode && level >= 3 ? hint3 : null, locked);
+                }, viewerId, id);
         int myKeys = (int) keys.stream().filter(PlayerKey::foundByMe).count();
         int players = count("SELECT COUNT(DISTINCT user_id) FROM bounty_key_finds WHERE bounty_id = ?", id);
         return jdbc.queryForObject("""
@@ -286,14 +334,27 @@ public class BountyService {
 
     /** Classement complet d'une prime (les {@value #TOP} premiers et le joueur qui regarde). */
     private List<LeaderboardEntry> leaderboard(Long bountyId, Long viewerId) {
-        return jdbc.query(RANKED + """
+        List<Long> userIds = new ArrayList<>();
+        List<LeaderboardEntry> rows = jdbc.query(RANKED + """
                 SELECT ranked.* FROM ranked
                 WHERE ranked.rk <= ? OR ranked.user_id = ?
                 ORDER BY ranked.rk
-                """, (rs, row) -> new LeaderboardEntry(rs.getInt("rk"),
-                SoloLeaderboardService.mask(rs.getString("first_name"), rs.getString("last_name")),
-                rs.getInt("nb"), positions(rs.getString("positions")), instant(rs, "last_at"),
-                viewerId != null && viewerId == rs.getLong("user_id")), bountyId, TOP, viewerId);
+                """, (rs, row) -> {
+                    userIds.add(rs.getLong("user_id"));
+                    return new LeaderboardEntry(rs.getInt("rk"),
+                            SoloLeaderboardService.mask(rs.getString("first_name"), rs.getString("last_name")),
+                            rs.getInt("nb"), positions(rs.getString("positions")), instant(rs, "last_at"),
+                            viewerId != null && viewerId == rs.getLong("user_id"), null);
+                }, bountyId, TOP, viewerId);
+        // Badge du plan payant (mode abonnement) ; un joueur sans abonnement a ses cles en pause.
+        Map<Long, String> plans = subscriptionService.paidPlans(userIds);
+        List<LeaderboardEntry> entries = new ArrayList<>();
+        for (int i = 0; i < rows.size(); i++) {
+            LeaderboardEntry e = rows.get(i);
+            entries.add(new LeaderboardEntry(e.rank(), e.displayName(), e.keys(), e.positions(), e.lastFoundAt(),
+                    e.me(), plans.get(userIds.get(i))));
+        }
+        return entries;
     }
 
     /** Joueurs d'une prime : nombre de cles, puis le premier a avoir obtenu sa derniere cle. */
@@ -385,10 +446,11 @@ public class BountyService {
                 WHERE k.bounty_id = ?
                 ORDER BY k.position
                 """, (rs, row) -> new AdminKey(rs.getLong("id"), rs.getInt("position"), rs.getString("name"),
-                rs.getString("color"), rs.getString("hint"), rs.getObject("quiz_id", Long.class),
+                rs.getString("color"), rs.getString("hint"), rs.getString("hint2"), rs.getString("hint3"),
+                rs.getObject("quiz_id", Long.class),
                 rs.getString("quiz_title"), instant(rs, "placed_at"), rs.getInt("found"),
                 rs.getObject("first_at") == null ? null : join(rs.getString("first_name"), rs.getString("last_name")),
-                instant(rs, "first_at"), keyWarnings(rs)), id);
+                instant(rs, "first_at"), keyWarnings(rs, subscriptionService.enabled())), id);
 
         List<AdminLeaderboardEntry> leaderboard = jdbc.query(RANKED + "SELECT * FROM ranked ORDER BY rk LIMIT 200",
                 (rs, row) -> new AdminLeaderboardEntry(rs.getInt("rk"), rs.getLong("user_id"),
@@ -426,7 +488,7 @@ public class BountyService {
                 WHERE q.game_mode = 'SOLO' AND q.status NOT IN ('CANCELLED', 'FINISHED')
                 ORDER BY q.title
                 """, (rs, row) -> {
-                    String refusal = refusal(rs);
+                    String refusal = refusal(rs, subscriptionService.enabled());
                     return new QuizOption(rs.getLong("id"), rs.getString("title"), rs.getString("status"),
                             rs.getBoolean("hidden"), refusal == null, refusal);
                 });
@@ -548,11 +610,13 @@ public class BountyService {
             }
         }
         String hint = request.hint() == null || request.hint().isBlank() ? null : request.hint().trim();
+        String hint2 = request.hint2() == null || request.hint2().isBlank() ? null : request.hint2().trim();
+        String hint3 = request.hint3() == null || request.hint3().isBlank() ? null : request.hint3().trim();
         jdbc.update("""
-                UPDATE bounty_keys SET name = ?, color = ?, hint = ?, quiz_id = ?,
+                UPDATE bounty_keys SET name = ?, color = ?, hint = ?, hint2 = ?, hint3 = ?, quiz_id = ?,
                        placed_at = CASE WHEN ? THEN ? ELSE placed_at END, updated_at = ?
                 WHERE id = ?
-                """, request.name().trim(), request.color().toUpperCase(), hint, after,
+                """, request.name().trim(), request.color().toUpperCase(), hint, hint2, hint3, after,
                 moved, "RUNNING".equals(bounty.status()) && after != null ? now : null, now, keyId);
         if (moved) {
             auditService.record(actorId, "BOUNTY_KEY_PLACED", "BountyKey", String.valueOf(keyId),
@@ -763,7 +827,7 @@ public class BountyService {
                        q.game_mode
                 FROM quizzes q WHERE q.id = ?
                 """, (rs, row) -> {
-                    String refusal = refusal(rs);
+                    String refusal = refusal(rs, subscriptionService.enabled());
                     return refusal == null ? "" : refusal;
                 }, quizId);
         if (refusals.isEmpty()) {
@@ -775,14 +839,18 @@ public class BountyService {
     }
 
     /** Quiz ou une cle ne peut pas etre cachee ; null s'il convient. */
-    private static String refusal(ResultSet rs) throws SQLException {
+    /**
+     * @param subscriptionMode mode abonnement : tous les quiz solo sont gratuits et restent
+     *        ouverts apres un sans-faute, ces deux refus ne s'appliquent plus
+     */
+    private static String refusal(ResultSet rs, boolean subscriptionMode) throws SQLException {
         if (!"SOLO".equals(rs.getString("game_mode"))) {
             return "Une cle ne se cache que dans un quiz solo.";
         }
-        if (rs.getBoolean("close_on_perfect")) {
+        if (!subscriptionMode && rs.getBoolean("close_on_perfect")) {
             return "Ce quiz se ferme au premier sans-faute : un seul joueur pourrait y trouver la cle.";
         }
-        if (rs.getInt("ticket_price_credits") <= 0) {
+        if (!subscriptionMode && rs.getInt("ticket_price_credits") <= 0) {
             return "Ce quiz est gratuit : seules les parties payantes donnent une cle.";
         }
         String status = rs.getString("status");
@@ -793,13 +861,13 @@ public class BountyService {
     }
 
     /** Ce qui rend une cle introuvable aujourd'hui, pour l'ecran du back-office. */
-    private static List<String> keyWarnings(ResultSet rs) throws SQLException {
+    private static List<String> keyWarnings(ResultSet rs, boolean subscriptionMode) throws SQLException {
         List<String> warnings = new ArrayList<>();
         if (rs.getObject("quiz_id") == null) {
             warnings.add("Pas encore cachee : choisissez un quiz solo.");
             return warnings;
         }
-        String refusal = refusal(rs);
+        String refusal = refusal(rs, subscriptionMode);
         if (refusal != null) {
             warnings.add(refusal);
         }

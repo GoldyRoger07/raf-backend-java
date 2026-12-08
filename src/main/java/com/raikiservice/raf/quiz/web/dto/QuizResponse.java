@@ -259,4 +259,69 @@ public record QuizResponse(
                 soloDailyPlaysSetting,
                 soloDailyPlays == null ? null : adjustment.dailyPlays(soloDailyPlays));
     }
+
+    /**
+     * Mode abonnement : le quiz solo tel que le joueur le joue, gratuit, sans prime de
+     * sans-faute ni fermeture au premier sans-faute, avec les parties par jour de son plan
+     * ({@code dailyPlays}, 0 = illimite, plafond d'un profil fraudeur deja applique).
+     * A appliquer apres {@link #adjustedFor} (qui garde les questions et le temps durcis).
+     */
+    public QuizResponse forSubscription(int dailyPlays) {
+        if (gameMode != GameMode.SOLO) {
+            return this;
+        }
+        return new QuizResponse(
+                id,
+                title,
+                slug,
+                description,
+                themeLabel,
+                bannerUrl,
+                bannerMediaId,
+                status,
+                gameMode,
+                topicMode,
+                selectedCategoryId,
+                selectedCategoryName,
+                0,
+                0L,
+                free,
+                test,
+                hidden,
+                minPlayers,
+                maxTicketsTotal,
+                maxTicketsPerPlayer,
+                playMode,
+                questionDurationSeconds,
+                questionsPerGame,
+                pointsPerCorrect,
+                null,
+                false,
+                perfectCooldownMinutes,
+                difficultyMix,
+                minScoreThreshold,
+                closingCountdownMinutes,
+                startDelayMinutes,
+                voteOpensAt,
+                voteClosesAt,
+                voteOpen,
+                thresholdReachedAt,
+                scheduledStartAt,
+                startedAt,
+                endsAt,
+                finishedAt,
+                cancellationReason,
+                playersRegistered,
+                ticketsSold,
+                poolSize,
+                rewards,
+                topics,
+                antiFraud,
+                breakerTrippedAt,
+                soloCashbackPercent,
+                // Pas de cashback en mode abonnement.
+                null,
+                soloDailyPlaysSetting,
+                dailyPlays);
+    }
 }

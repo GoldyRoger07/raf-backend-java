@@ -45,14 +45,18 @@ public final class BountyDtos {
             List<PlayerKey> keys) {
     }
 
-    /** {@code foundCount} : joueurs qui l'ont trouvee. */
+    /**
+     * {@code foundCount} : joueurs qui l'ont trouvee. Mode abonnement : {@code hint2} (abonnes)
+     * et {@code hint3} (plan le plus haut), null si le plan du joueur ne les montre pas ;
+     * {@code lockedHints} : indices qui existent mais restent caches pour lui.
+     */
     public record PlayerKey(int position, String name, String color, String hint, boolean foundByMe,
-            int foundCount) {
+            int foundCount, String hint2, String hint3, int lockedHints) {
     }
 
-    /** {@code positions} : cles obtenues, par leur numero. */
+    /** {@code positions} : cles obtenues, par leur numero ; {@code plan} : badge du plan payant (mode abonnement). */
     public record LeaderboardEntry(int rank, String displayName, int keys, List<Integer> positions,
-            Instant lastFoundAt, boolean me) {
+            Instant lastFoundAt, boolean me, String plan) {
     }
 
     public record HallOfFameEntry(Long id, String winnerName, long amountHtg, int keys, Instant wonAt) {
@@ -94,7 +98,15 @@ public final class BountyDtos {
             @NotBlank @Size(max = 60) String name,
             @NotBlank @Pattern(regexp = "^#[0-9A-Fa-f]{6}$") String color,
             @Size(max = 500) String hint,
-            Long quizId) {
+            Long quizId,
+            /** Mode abonnement : 2e indice, pour les abonnes (Chasseur et plus). */
+            @Size(max = 500) String hint2,
+            /** Mode abonnement : 3e indice, pour le plan le plus haut (Legende). */
+            @Size(max = 500) String hint3) {
+
+        public KeyRequest(String name, String color, String hint, Long quizId) {
+            this(name, color, hint, quizId, null, null);
+        }
     }
 
     public record CancelRequest(@Size(max = 255) String reason) {
@@ -150,6 +162,8 @@ public final class BountyDtos {
             String name,
             String color,
             String hint,
+            String hint2,
+            String hint3,
             Long quizId,
             String quizTitle,
             Instant placedAt,

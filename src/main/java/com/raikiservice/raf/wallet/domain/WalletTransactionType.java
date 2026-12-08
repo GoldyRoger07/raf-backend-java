@@ -34,6 +34,8 @@ public enum WalletTransactionType {
      * correspondant est un TOPUP, porte par la recharge de fournisseur WINNINGS.
      */
     WINNINGS_CONVERSION,
+    /** Abonnement mensuel (souscription, montee de plan, renouvellement) : debite le solde CREDIT. */
+    SUBSCRIPTION,
     /** Correction manuelle par un administrateur. Toujours tracee. */
     ADJUSTMENT
 }

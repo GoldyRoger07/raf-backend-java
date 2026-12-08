@@ -1,5 +1,11 @@
 package com.raikiservice.raf.quiz.web;
 
+import java.util.Optional;
+import java.util.OptionalInt;
+
+import com.raikiservice.raf.fraud.service.SoloAdjustment;
+import com.raikiservice.raf.subscription.service.SubscriptionService;
+
 import com.raikiservice.raf.fraud.service.FraudProfileService;
 import com.raikiservice.raf.quiz.service.QuizAccess;
 import java.util.List;
@@ -43,6 +49,7 @@ public class QuizController {
     private final VoteService voteService;
     private final QuizAccess quizAccess;
     private final FraudProfileService fraudProfileService;
+    private final SubscriptionService subscriptionService;
 
     @GetMapping
     @Operation(summary = "Lister les quiz visibles d'un mode de jeu (En groupe par defaut)")
@@ -51,9 +58,24 @@ public class QuizController {
             @PageableDefault(size = 20) Pageable pageable) {
         Page<QuizResponse> page = quizService.viewVisible(mode, quizAccess.seesTestQuizzes(idOf(player)),
                 idOf(player), pageable).map(QuizResponse::forPlayers);
-        return fraudProfileService.adjustmentFor(idOf(player))
-                .map(adjustment -> page.map(quiz -> quiz.adjustedFor(adjustment)))
-                .orElse(page);
+        Optional<SoloAdjustment> adjustment = fraudProfileService.adjustmentFor(idOf(player));
+        Page<QuizResponse> adjusted = adjustment.map(a -> page.map(quiz -> quiz.adjustedFor(a))).orElse(page);
+        OptionalInt plays = subscriptionPlays(player, adjustment);
+        return plays.isPresent() ? adjusted.map(quiz -> quiz.forSubscription(plays.getAsInt())) : adjusted;
+    }
+
+    /**
+     * Mode abonnement : parties par sujet et par jour du plan du joueur (Gratuit sans
+     * connexion), plafond d'un profil fraudeur compris. Vide hors mode abonnement.
+     */
+    private OptionalInt subscriptionPlays(UserPrincipal player, Optional<SoloAdjustment> adjustment) {
+        if (!subscriptionService.enabled()) {
+            return OptionalInt.empty();
+        }
+        Long id = idOf(player);
+        int plays = (id == null ? subscriptionService.plan(SubscriptionService.FREE)
+                : subscriptionService.currentPlan(id)).dailyPlays();
+        return OptionalInt.of(adjustment.map(a -> a.dailyPlays(plays)).orElse(plays));
     }
 
     @GetMapping("/{id}")
@@ -69,7 +91,10 @@ public class QuizController {
      */
     private QuizResponse adjusted(QuizResponse quiz, UserPrincipal player) {
         QuizResponse shown = quiz.forPlayers();
-        return fraudProfileService.adjustmentFor(idOf(player)).map(shown::adjustedFor).orElse(shown);
+        Optional<SoloAdjustment> adjustment = fraudProfileService.adjustmentFor(idOf(player));
+        QuizResponse adjusted = adjustment.map(shown::adjustedFor).orElse(shown);
+        OptionalInt plays = subscriptionPlays(player, adjustment);
+        return plays.isPresent() ? adjusted.forSubscription(plays.getAsInt()) : adjusted;
     }
 
     private static Long idOf(UserPrincipal player) {

@@ -63,7 +63,7 @@ public final class LeaderDtos {
             Long playerId,
             String playerFirstName,
             String playerLastName,
-            /** QUIZ (quiz en groupe) ou SOLO. */
+            /** QUIZ (quiz en groupe), SOLO ou SUBSCRIPTION (abonnement d'un filleul, sans quiz). */
             String source,
             Long quizId,
             String quizTitle,

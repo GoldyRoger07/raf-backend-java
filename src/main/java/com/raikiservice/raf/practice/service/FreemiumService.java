@@ -65,6 +65,7 @@ public class FreemiumService {
     private final FraudProfileService fraudProfileService;
     private final NotificationService notificationService;
     private final AuditService auditService;
+    private final com.raikiservice.raf.subscription.service.SubscriptionService subscriptionService;
 
     /**
      * Reglages globaux ; dailyLimit = entrainements par jour des sujets sans limite propre,
@@ -113,6 +114,11 @@ public class FreemiumService {
 
     @Transactional(readOnly = true)
     public boolean enabled() {
+        return configuredOn() && !subscriptionService.enabled();
+    }
+
+    /** Interrupteur du back-office, sans tenir compte du mode abonnement (qui met le freemium en veille). */
+    private boolean configuredOn() {
         return Boolean.parseBoolean(settingsService.getString(SettingKeys.APP_FREEMIUM_ENABLED, "false"));
     }
 
@@ -124,7 +130,7 @@ public class FreemiumService {
         int dailyLimit = (int) Math.max(0, Math.min(PracticeService.MAX_DAILY_LIMIT, limit));
         long questions = settingsService.getLong(SettingKeys.APP_PRACTICE_QUESTIONS, PracticeService.DEFAULT_QUESTIONS);
         int perGame = (int) Math.max(PracticeService.MIN_QUESTIONS, Math.min(PracticeService.MAX_QUESTIONS, questions));
-        return new Config(enabled(), reminderAfter, dailyLimit, perGame);
+        return new Config(configuredOn(), reminderAfter, dailyLimit, perGame);
     }
 
     /** Chaque valeur changee est tracee par SettingsService. */

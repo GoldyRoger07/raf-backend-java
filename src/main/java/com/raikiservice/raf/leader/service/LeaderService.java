@@ -250,7 +250,7 @@ public class LeaderService {
             where.append(" AND c.created_at < ?");
             args.add(Timestamp.from(to.plusDays(1).atStartOfDay(HAITI).toInstant()));
         }
-        String joins = " FROM leader_commissions c JOIN users u ON u.id = c.player_id JOIN quizzes q ON q.id = c.quiz_id";
+        String joins = " FROM leader_commissions c JOIN users u ON u.id = c.player_id LEFT JOIN quizzes q ON q.id = c.quiz_id";
         Long total = jdbc.queryForObject("SELECT COUNT(*)" + joins + where, Long.class, args.toArray());
         List<Object> pageArgs = new ArrayList<>(args);
         pageArgs.add(pageable.getPageSize());
@@ -266,7 +266,7 @@ public class LeaderService {
                         rs.getString("first_name"),
                         rs.getString("last_name"),
                         rs.getString("source"),
-                        rs.getLong("quiz_id"),
+                        rs.getObject("quiz_id", Long.class),
                         rs.getString("title"),
                         (Long) rs.getObject("session_id", Long.class),
                         rs.getLong("base_credits"),

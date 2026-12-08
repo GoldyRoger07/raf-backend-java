@@ -71,7 +71,9 @@ public final class CommunityDtos {
             long replyCount,
             /** Deja signale par ce joueur. */
             boolean reported,
-            List<Comment> replies) {
+            List<Comment> replies,
+            /** Badge du plan payant de l'auteur (mode abonnement), null sinon. */
+            String plan) {
     }
 
     public record LikeState(long likeCount, boolean liked) {

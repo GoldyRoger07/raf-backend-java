@@ -88,6 +88,14 @@ public class GameSession {
     @Column(name = "entry_transaction_id")
     private Long entryTransactionId;
 
+    /**
+     * SOLO en mode abonnement : plan du joueur au lancement (FREE, CHASSEUR...), null hors
+     * mode abonnement. Partie gratuite, sans prime de sans-faute ; seule une partie lancee
+     * avec un plan qui y donne droit peut rapporter une cle de la chasse.
+     */
+    @Column(name = "subscription_plan", length = 20)
+    private String subscriptionPlan;
+
     /** SOLO : prix d'un sans-faute en HTG, copie du quiz au lancement. */
     @Column(name = "prize_htg")
     private Long prizeHtg;

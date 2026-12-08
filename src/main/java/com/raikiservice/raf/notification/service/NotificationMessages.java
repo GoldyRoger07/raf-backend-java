@@ -137,6 +137,66 @@ public final class NotificationMessages {
                 Map.of("quizId", quizId), "/quiz/" + quizId);
     }
 
+    // --- Abonnements -------------------------------------------------------------
+
+    private static final DateTimeFormatter DAY =
+            DateTimeFormatter.ofPattern("dd/MM/yyyy", Locale.FRENCH).withZone(HAITI);
+
+    /** Abonnement active (souscription, montee de plan, jours offerts). */
+    public static NotificationMessage subscriptionActivated(String planName, Instant periodEnd) {
+        return new NotificationMessage(NotificationType.SUBSCRIPTION, "Bienvenue au plan " + planName + " !",
+                "Ton abonnement " + planName + " est actif jusqu'au " + format(DAY, periodEnd)
+                        + ". Tu peux maintenant collecter les cles de la chasse et gagner la prime.",
+                Map.of("plan", planName), "/abonnement");
+    }
+
+    /** Abonnement offert par l'equipe ou par un code promo. */
+    public static NotificationMessage subscriptionGifted(String planName, int days, Instant periodEnd) {
+        return new NotificationMessage(NotificationType.SUBSCRIPTION, "Abonnement offert !",
+                "Tu recois " + days + " jour(s) du plan " + planName + ", actif jusqu'au " + format(DAY, periodEnd)
+                        + ". Bonne chasse aux cles !",
+                Map.of("plan", planName), "/abonnement");
+    }
+
+    public static NotificationMessage subscriptionRenewed(String planName, long credits, Instant periodEnd) {
+        return new NotificationMessage(NotificationType.SUBSCRIPTION, "Abonnement renouvele",
+                "Ton plan " + planName + " est renouvele jusqu'au " + format(DAY, periodEnd) + " ("
+                        + credits + " credit(s) preleve(s)).",
+                Map.of("plan", planName), "/abonnement");
+    }
+
+    /**
+     * Rappel avant l'echeance. {@code renewing} : renouvellement automatique et credits
+     * suffisants ; {@code missingCredits} : credits a recharger pour le renouvellement.
+     */
+    public static NotificationMessage subscriptionReminder(String planName, Instant periodEnd, boolean autoRenew,
+            long costCredits, long missingCredits) {
+        String body;
+        if (autoRenew && missingCredits <= 0) {
+            body = "Ton plan " + planName + " sera renouvele le " + format(DAY, periodEnd) + " : " + costCredits
+                    + " credit(s) seront preleves.";
+        } else if (autoRenew) {
+            body = "Ton plan " + planName + " se renouvelle le " + format(DAY, periodEnd) + " mais il te manque "
+                    + missingCredits + " credit(s). Recharge ton compte pour ne pas repasser au plan Gratuit.";
+        } else {
+            body = "Ton plan " + planName + " se termine le " + format(DAY, periodEnd)
+                    + ". Active le renouvellement pour garder tes avantages et la chasse aux cles.";
+        }
+        return new NotificationMessage(NotificationType.SUBSCRIPTION, "Ton abonnement arrive a echeance", body,
+                Map.of("plan", planName), "/abonnement");
+    }
+
+    /** Fin de l'abonnement : pas de renouvellement, ou credits insuffisants. */
+    public static NotificationMessage subscriptionEnded(String planName, boolean missingCredits) {
+        String body = missingCredits
+                ? "Tes credits ne suffisaient pas pour renouveler le plan " + planName
+                        + " : tu es repasse au plan Gratuit. Tes cles sont gardees, en pause, jusqu'a ton retour."
+                : "Ton plan " + planName + " est termine : tu es repasse au plan Gratuit. Tes cles sont gardees, "
+                        + "en pause, jusqu'a ton retour.";
+        return new NotificationMessage(NotificationType.SUBSCRIPTION, "Abonnement termine", body,
+                Map.of("plan", planName), "/abonnement");
+    }
+
     /** Publication d'un quiz de groupe (tickets en vente), annoncee a tous les joueurs. */
     public static NotificationMessage groupQuizOpened(Quiz quiz) {
         String ticket = quiz.isFree() ? "le ticket est gratuit"

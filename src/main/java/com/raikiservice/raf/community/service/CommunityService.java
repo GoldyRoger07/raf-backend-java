@@ -71,6 +71,7 @@ public class CommunityService {
     private final QuizAccess quizAccess;
     private final UserRepository userRepository;
     private final CommunityNotifier notifier;
+    private final com.raikiservice.raf.subscription.service.SubscriptionService subscriptionService;
 
     // --- Etat d'un element --------------------------------------------------------
 
@@ -536,24 +537,30 @@ public class CommunityService {
         Set<Long> reported = userId == null ? Set.of() : new HashSet<>(jdbc.queryForList(
                 "SELECT comment_id FROM community_reports WHERE user_id = ? AND comment_id IN ("
                         + placeholders(ids.size()) + ")", Long.class, args(userId, ids)));
+        // Badge du plan payant des auteurs (mode abonnement seulement).
+        List<Long> authors = new ArrayList<>();
+        rows.forEach(r -> authors.add(r.userId()));
+        previews.values().forEach(list -> list.forEach(r -> authors.add(r.userId())));
+        Map<Long, String> plans = subscriptionService.paidPlans(authors);
         List<Comment> result = new ArrayList<>();
         for (CommentRow row : rows) {
             List<Comment> replies = null;
             if (withReplies) {
                 replies = previews.getOrDefault(row.id(), List.of()).stream()
-                        .map(r -> toComment(userId, r, likes, liked, reported, 0, null)).toList();
+                        .map(r -> toComment(userId, r, likes, liked, reported, 0, null, plans)).toList();
             }
-            result.add(toComment(userId, row, likes, liked, reported, replyCounts.getOrDefault(row.id(), 0L), replies));
+            result.add(toComment(userId, row, likes, liked, reported, replyCounts.getOrDefault(row.id(), 0L), replies,
+                    plans));
         }
         return result;
     }
 
     private static Comment toComment(Long userId, CommentRow row, Map<Long, Long> likes, Set<Long> liked,
-            Set<Long> reported, long replyCount, List<Comment> replies) {
+            Set<Long> reported, long replyCount, List<Comment> replies, Map<Long, String> plans) {
         return new Comment(row.id(), row.parentId(), row.author(), row.official(),
                 !row.official() && row.userId().equals(userId), row.body(), row.status(), row.pinned(),
                 row.editedAt() != null, row.createdAt(), likes.getOrDefault(row.id(), 0L), liked.contains(row.id()),
-                replyCount, reported.contains(row.id()), replies);
+                replyCount, reported.contains(row.id()), replies, row.official() ? null : plans.get(row.userId()));
     }
 
     Long insert(TargetType type, Long targetId, Long parentId, Long userId, String body, CommentStatus status,

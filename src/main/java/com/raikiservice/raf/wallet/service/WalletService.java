@@ -52,6 +52,15 @@ public class WalletService {
         return walletProvisioner.createIfAbsent(userId);
     }
 
+    /**
+     * Solde de credits, 0 sans portefeuille. Lu par JPA : dans une transaction qui vient de
+     * debiter, il tient compte du debit pas encore ecrit en base (une requete SQL directe non).
+     */
+    @Transactional(readOnly = true)
+    public long creditBalance(Long userId) {
+        return walletRepository.findByUserId(userId).map(w -> w.balanceOf(BalanceType.CREDIT)).orElse(0L);
+    }
+
     @Transactional(readOnly = true)
     public Wallet requireWallet(Long userId) {
         return walletRepository.findByUserId(userId)
