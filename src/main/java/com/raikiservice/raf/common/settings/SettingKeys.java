@@ -118,6 +118,14 @@ public final class SettingKeys {
     public static final String APP_SUBSCRIPTION_ENABLED = "app.subscription.enabled";
     public static final String APP_SUBSCRIPTION_LEADER_PERCENT = "app.subscription.leader_percent";
     public static final String APP_SUBSCRIPTION_REMINDER_DAYS = "app.subscription.reminder_days";
+    /**
+     * Annonce d'un nouveau quiz aux joueurs (QuizOpeningNotifier), pour les quiz solo et de
+     * groupe separement : envoi automatique, push, notification dans l'app, titre et texte
+     * personnalises (vides : texte par defaut). Suffixes {@code .enabled}, {@code .push},
+     * {@code .inbox}, {@code .title}, {@code .body}.
+     */
+    public static final String APP_QUIZ_NOTIFY_SOLO = "app.quiz_notify.solo";
+    public static final String APP_QUIZ_NOTIFY_GROUP = "app.quiz_notify.group";
     private static final String APP_PREFIX = "app.";
 
     /** Parametre gere par son propre ecran, hors de la liste des parametres entiers. */

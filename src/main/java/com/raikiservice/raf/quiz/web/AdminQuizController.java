@@ -293,8 +293,9 @@ public class AdminQuizController {
     @Operation(summary = "Publier le quiz : mise en vente des tickets (groupe) ou ouverture au jeu (solo)")
     public QuizResponse publish(@AuthenticationPrincipal UserPrincipal admin,
             @PathVariable Long id,
-            @RequestParam(required = false) Integer voteDurationMinutes) {
-        quizService.publish(admin.getId(), id, voteDurationMinutes);
+            @RequestParam(required = false) Integer voteDurationMinutes,
+            @RequestParam(required = false) Boolean notifyPlayers) {
+        quizService.publish(admin.getId(), id, voteDurationMinutes, notifyPlayers);
         return quizService.view(id);
     }
 

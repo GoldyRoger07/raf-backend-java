@@ -80,17 +80,23 @@ public class NotificationDelivery {
             }
         }
 
-        Notification notification = new Notification();
-        notification.setGroupKey(message.groupKey());
-        notification.setUserId(userId);
-        notification.setType(message.type());
-        notification.setTitle(message.title());
-        notification.setBody(message.body());
-        notification.setData(message.data().isEmpty() ? null
-                : objectMapper.writeValueAsString(message.data()));
-        notification.setRequiresAck(options.requiresAck());
-        notification.setExpiresAt(options.expiresAt());
-        notificationRepository.save(notification);
+        // Sans boite de reception (choix de l'equipe pour l'annonce d'un nouveau quiz) :
+        // rien n'est enregistre, seul le push part.
+        Long notificationId = null;
+        if (options.inbox()) {
+            Notification notification = new Notification();
+            notification.setGroupKey(message.groupKey());
+            notification.setUserId(userId);
+            notification.setType(message.type());
+            notification.setTitle(message.title());
+            notification.setBody(message.body());
+            notification.setData(message.data().isEmpty() ? null
+                    : objectMapper.writeValueAsString(message.data()));
+            notification.setRequiresAck(options.requiresAck());
+            notification.setExpiresAt(options.expiresAt());
+            notificationRepository.save(notification);
+            notificationId = notification.getId();
+        }
 
         Set<NotificationChannel> channels = options.channels() != null ? options.channels()
                 : preferenceService.enabledChannels(userId, message.type());
@@ -103,9 +109,10 @@ public class NotificationDelivery {
             emailSent = true;
         }
         if (channels.contains(NotificationChannel.PUSH)) {
-            pushSent = sendPush(userId, notification.getId(), message, link);
+            pushSent = sendPush(userId, notificationId, message, link);
         }
-        return new DeliveryResult(notification.getId(), emailSent, pushSent);
+        return notificationId == null && !pushSent ? DeliveryResult.SKIPPED
+                : new DeliveryResult(notificationId, emailSent, pushSent);
     }
 
     /**
@@ -113,11 +120,17 @@ public class NotificationDelivery {
      *                 du joueur et les canaux par defaut du type
      * @param requiresAck afficher la notification en popup a acquitter
      * @param expiresAt fin d'affichage du popup (null : jusqu'a l'acquittement)
+     * @param inbox enregistrer la notification dans la boite de reception du joueur
+     *              (toujours, sauf choix contraire de l'equipe pour l'annonce d'un quiz)
      */
     public record DeliveryOptions(Set<NotificationChannel> channels, boolean requiresAck,
-            Instant expiresAt) {
+            Instant expiresAt, boolean inbox) {
 
         public static final DeliveryOptions PREFERENCES = new DeliveryOptions(null, false, null);
+
+        public DeliveryOptions(Set<NotificationChannel> channels, boolean requiresAck, Instant expiresAt) {
+            this(channels, requiresAck, expiresAt, true);
+        }
     }
 
     /**

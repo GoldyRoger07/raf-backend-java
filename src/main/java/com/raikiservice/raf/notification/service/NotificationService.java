@@ -2,9 +2,11 @@ package com.raikiservice.raf.notification.service;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Set;
 
 import com.raikiservice.raf.auth.domain.RoleName;
 import com.raikiservice.raf.auth.repository.UserRepository;
+import com.raikiservice.raf.notification.service.NotificationDelivery.DeliveryOptions;
 import com.raikiservice.raf.notification.service.NotificationMessage.Delivery;
 
 import lombok.RequiredArgsConstructor;
@@ -52,8 +54,23 @@ public class NotificationService {
         notifyUsers(userRepository.findActivePlayerIds(testOnly), message);
     }
 
+    /**
+     * Comme {@link #notifyAllPlayers(boolean, NotificationMessage)}, avec les canaux choisis
+     * par l'equipe : {@code push} suit toujours les preferences du joueur (il peut le couper),
+     * {@code inbox} enregistre ou non la notification dans sa boite de reception.
+     */
+    public void notifyAllPlayers(boolean testOnly, NotificationMessage message, boolean push, boolean inbox) {
+        DeliveryOptions options = new DeliveryOptions(push ? null : Set.of(), false, null, inbox);
+        send(userRepository.findActivePlayerIds(testOnly).stream().distinct()
+                .map(id -> new Delivery(id, message)).toList(), options);
+    }
+
     /** Messages personnalises (un rang, un montant), envoyes ensemble apres le commit. */
     public void notify(List<Delivery> deliveries) {
+        send(deliveries, DeliveryOptions.PREFERENCES);
+    }
+
+    private void send(List<Delivery> deliveries, DeliveryOptions options) {
         if (deliveries.isEmpty()) {
             return;
         }
@@ -63,7 +80,7 @@ public class NotificationService {
         notificationExecutor.afterCommit(label, () -> {
             for (Delivery delivery : copy) {
                 try {
-                    notificationDelivery.deliver(delivery);
+                    notificationDelivery.deliver(delivery, options);
                 } catch (RuntimeException e) {
                     // Un destinataire en echec ne prive pas les suivants de leur message.
                     log.error("Notification {} non remise a l'utilisateur {}",

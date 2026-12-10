@@ -25,6 +25,7 @@ import com.raikiservice.raf.question.service.CategoryService;
 import com.raikiservice.raf.question.service.QuestionService;
 import com.raikiservice.raf.notification.service.NotificationMessages;
 import com.raikiservice.raf.notification.service.NotificationService;
+import com.raikiservice.raf.notification.service.QuizOpeningNotifier;
 import com.raikiservice.raf.quiz.domain.DifficultyMix;
 import com.raikiservice.raf.quiz.domain.GameMode;
 import com.raikiservice.raf.quiz.domain.PlayMode;
@@ -84,6 +85,7 @@ public class QuizService {
     private final MediaService mediaService;
     private final AuditService auditService;
     private final NotificationService notificationService;
+    private final QuizOpeningNotifier quizOpeningNotifier;
     private final QuizAccess quizAccess;
     private final PlayerAppService playerAppService;
     private final SoloEconomicsService soloEconomicsService;
@@ -364,11 +366,20 @@ public class QuizService {
      */
     @Transactional
     public Quiz publish(Long actorId, Long quizId, Integer voteDurationMinutes) {
+        return publish(actorId, quizId, voteDurationMinutes, null);
+    }
+
+    /**
+     * @param notifyPlayers case « Prevenir les joueurs » : null suit le reglage d'envoi
+     *                      automatique de l'annonce (QuizOpeningNotifier)
+     */
+    @Transactional
+    public Quiz publish(Long actorId, Long quizId, Integer voteDurationMinutes, Boolean notifyPlayers) {
         Quiz quiz = require(quizId);
         assertDraft(quiz);
 
         if (quiz.isSolo()) {
-            return openSolo(actorId, quiz);
+            return openSolo(actorId, quiz, notifyPlayers);
         }
 
         if (rewardService.forQuiz(quizId).isEmpty()) {
@@ -408,8 +419,7 @@ public class QuizService {
 
         // Envoye apres le commit seulement, comme a l'ouverture d'un quiz solo.
         // Quiz masque : seuls les comptes de test, qui le voient, sont prevenus.
-        notificationService.notifyAllPlayers(quiz.isTest() || quiz.isHidden(),
-                NotificationMessages.groupQuizOpened(quiz));
+        quizOpeningNotifier.notifyOpened(quiz, quiz.isTest() || quiz.isHidden(), notifyPlayers);
         return quiz;
     }
 
@@ -599,7 +609,7 @@ public class QuizService {
      * Ouvre un quiz solo : le vivier est fige, comme au demarrage d'un quiz de
      * groupe, et les parties peuvent etre lancees aussitot.
      */
-    private Quiz openSolo(Long actorId, Quiz quiz) {
+    private Quiz openSolo(Long actorId, Quiz quiz, Boolean notifyPlayers) {
         Category category = resolveCategory(quiz);
         CategoryService.assertAvailable(category, GameMode.SOLO);
         assertPoolSufficient(quiz, category.getId());
@@ -615,8 +625,8 @@ public class QuizService {
 
         // Envoye apres le commit seulement : une ouverture qui echoue n'annonce rien.
         // Masque, ou quiz solo coupes globalement : seuls les comptes de test sont prevenus.
-        notificationService.notifyAllPlayers(quiz.isTest() || quizAccess.hiddenFromPlayers(quiz),
-                NotificationMessages.soloQuizOpened(quiz));
+        quizOpeningNotifier.notifyOpened(quiz, quiz.isTest() || quizAccess.hiddenFromPlayers(quiz),
+                notifyPlayers);
         return quiz;
     }
 
