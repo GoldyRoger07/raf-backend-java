@@ -55,6 +55,12 @@ public enum NotificationType {
     /** Freemium : rappel unique qui propose le quiz solo payant apres quelques entrainements. */
     FREEMIUM_REMINDER("Invitation a passer au quiz solo apres l'entrainement",
             EnumSet.of(NotificationChannel.EMAIL)),
+    /**
+     * Invitation a jouer un premier quiz solo (FirstSoloInviteService), email et push selon
+     * les reglages du back-office ; le joueur peut couper l'un ou l'autre.
+     */
+    FIRST_SOLO_INVITE("Invitation a jouer mon premier quiz solo",
+            EnumSet.of(NotificationChannel.EMAIL, NotificationChannel.PUSH)),
     /** Abonnement : active, renouvele, rappel avant l'echeance, termine. */
     SUBSCRIPTION("Mon abonnement", EnumSet.of(NotificationChannel.EMAIL, NotificationChannel.PUSH)),
     /** Reserve aux administrateurs. */

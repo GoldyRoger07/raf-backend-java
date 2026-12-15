@@ -126,6 +126,12 @@ public final class SettingKeys {
      */
     public static final String APP_QUIZ_NOTIFY_SOLO = "app.quiz_notify.solo";
     public static final String APP_QUIZ_NOTIFY_GROUP = "app.quiz_notify.group";
+    /**
+     * Invitation au premier quiz solo (FirstSoloInviteService) : interrupteur (coupe par
+     * defaut), quiz propose, fenetre dans l'app, email, push et textes. Suffixes listes
+     * dans FirstSoloInviteService.
+     */
+    public static final String APP_FIRST_SOLO_INVITE = "app.first_solo_invite";
     private static final String APP_PREFIX = "app.";
 
     /** Parametre gere par son propre ecran, hors de la liste des parametres entiers. */
