@@ -16,12 +16,11 @@ import com.raikiservice.raf.notification.service.NotificationMessage.Delivery;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
- * Emails et push de l'invitation au premier quiz solo, toutes les 5 minutes, 200 joueurs
- * au plus par passage. Chaque joueur dans sa propre transaction : un echec n'empeche pas
+ * Emails et push de l'invitation au premier quiz solo, lances par {@link InvitesScheduler}
+ * dans l'ordre de priorite des invitations, 200 joueurs au plus par passage. Chaque joueur dans sa propre transaction : un echec n'empeche pas
  * les autres. Les envois partent hors transaction (un serveur SMTP lent ne tient aucune
  * connexion). Les liens menent a la fiche du quiz ; le parametre {@code invitation} permet
  * a l'app de compter le clic.
@@ -38,7 +37,6 @@ public class FirstSoloInviteScheduler {
     private final MailSender mailSender;
     private final AppProperties appProperties;
 
-    @Scheduled(fixedDelay = 300_000L, initialDelay = 90_000L)
     public void run() {
         for (Long userId : inviteService.dueUserIds(BATCH)) {
             try {

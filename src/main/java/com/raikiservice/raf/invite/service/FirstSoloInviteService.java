@@ -58,8 +58,8 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p><strong>Email et push</strong> (interrupteurs separes, preferences du joueur
  * respectees) : premier envoi quelques heures apres la verification de l'email, puis
- * relances espacees jusqu'a un maximum ({@link FirstSoloInviteScheduler}). Le lien mene
- * a la fiche du quiz.
+ * relances espacees jusqu'a un maximum ({@link FirstSoloInviteScheduler}), en respectant
+ * l'ecart entre deux invitations ({@link InviteSettings}). Le lien mene a la fiche du quiz.
  *
  * <p>Interrupteur general coupe par defaut : rien n'est affiche ni envoye.
  */
@@ -127,6 +127,7 @@ public class FirstSoloInviteService {
     private final FirstSoloOfferService firstSoloOfferService;
     private final SubscriptionService subscriptionService;
     private final NotificationPreferenceService preferenceService;
+    private final InviteSettings inviteSettings;
 
     /** Quiz propose : un quiz choisi au back-office, ou un tirage parmi les quiz solo ouverts. */
     public enum QuizMode {
@@ -404,6 +405,12 @@ public class FirstSoloInviteService {
         Quiz quiz = quizFor(userId, config, row == null ? null : row.quizId()).orElse(null);
         if (quiz == null) {
             skip(userId, now.plus(SKIP_NO_QUIZ));
+            return Optional.empty();
+        }
+        // Une autre invitation (installer l'app...) vient de partir : on attend l'ecart minimum.
+        Optional<Instant> spaced = inviteSettings.spacedUntil(userId, InviteKind.FIRST_SOLO);
+        if (spaced.isPresent()) {
+            skip(userId, spaced.get());
             return Optional.empty();
         }
         Timestamp at = Timestamp.from(now);

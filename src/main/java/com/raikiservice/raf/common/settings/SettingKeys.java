@@ -132,6 +132,17 @@ public final class SettingKeys {
      * dans FirstSoloInviteService.
      */
     public static final String APP_FIRST_SOLO_INVITE = "app.first_solo_invite";
+    /**
+     * Invitation a installer l'app (InstallInviteService) : memes suffixes que l'invitation
+     * au premier quiz solo, sans le quiz propose. Coupee par defaut.
+     */
+    public static final String APP_INSTALL_INVITE = "app.install_invite";
+    /**
+     * Invitations (InviteCoordinator) : ordre de priorite ({@code .order}, ex.
+     * {@code FIRST_SOLO,INSTALL}) et ecart minimum en heures entre deux emails ou push
+     * d'invitations differentes ({@code .gap_hours}).
+     */
+    public static final String APP_INVITES = "app.invites";
     private static final String APP_PREFIX = "app.";
 
     /** Parametre gere par son propre ecran, hors de la liste des parametres entiers. */

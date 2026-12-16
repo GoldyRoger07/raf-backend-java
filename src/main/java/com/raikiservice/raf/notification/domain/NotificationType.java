@@ -61,6 +61,12 @@ public enum NotificationType {
      */
     FIRST_SOLO_INVITE("Invitation a jouer mon premier quiz solo",
             EnumSet.of(NotificationChannel.EMAIL, NotificationChannel.PUSH)),
+    /**
+     * Invitation a installer l'app (InstallInviteService), email et push selon les reglages
+     * du back-office ; le joueur peut couper l'un ou l'autre.
+     */
+    INSTALL_INVITE("Invitation a installer l'application",
+            EnumSet.of(NotificationChannel.EMAIL, NotificationChannel.PUSH)),
     /** Abonnement : active, renouvele, rappel avant l'echeance, termine. */
     SUBSCRIPTION("Mon abonnement", EnumSet.of(NotificationChannel.EMAIL, NotificationChannel.PUSH)),
     /** Reserve aux administrateurs. */
