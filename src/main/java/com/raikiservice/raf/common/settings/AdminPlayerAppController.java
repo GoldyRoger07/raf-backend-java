@@ -24,6 +24,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class AdminPlayerAppController {
 
     private final PlayerAppService playerAppService;
+    private final HomeTabsService homeTabsService;
 
     @GetMapping
     @Operation(summary = "Lire les comportements de l'app joueur")
@@ -36,5 +37,21 @@ public class AdminPlayerAppController {
     public PlayerAppService.PlayerAppConfig update(@AuthenticationPrincipal UserPrincipal admin,
             @RequestBody PlayerAppService.PlayerAppConfig request) {
         return playerAppService.update(admin.getId(), request);
+    }
+
+    @GetMapping("/home-tabs")
+    @Operation(summary = "Onglets de l'accueil : noms FR / kreyol, icones, ordre, affiches ou caches")
+    public HomeTabsService.HomeTabs homeTabs() {
+        return homeTabsService.get();
+    }
+
+    @PutMapping("/home-tabs")
+    @Operation(summary = "Regler les onglets de l'accueil (trace au journal d'audit)")
+    public HomeTabsService.HomeTabs updateHomeTabs(@AuthenticationPrincipal UserPrincipal admin,
+            @RequestBody HomeTabsRequest request) {
+        return homeTabsService.update(admin.getId(), request.tabs(), request.defaultTab());
+    }
+
+    public record HomeTabsRequest(java.util.List<HomeTabsService.HomeTab> tabs, String defaultTab) {
     }
 }

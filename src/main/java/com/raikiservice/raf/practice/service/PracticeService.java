@@ -20,6 +20,7 @@ import com.raikiservice.raf.common.error.ApiException;
 import com.raikiservice.raf.common.error.ErrorCode;
 import com.raikiservice.raf.common.settings.SettingKeys;
 import com.raikiservice.raf.common.settings.SettingsService;
+import com.raikiservice.raf.correction.service.CorrectionService;
 import com.raikiservice.raf.question.domain.Category;
 import com.raikiservice.raf.question.domain.Difficulty;
 import com.raikiservice.raf.question.domain.Question;
@@ -77,6 +78,7 @@ public class PracticeService {
     private final QuestionRepository questionRepository;
     private final SettingsService settingsService;
     private final FreemiumService freemiumService;
+    private final CorrectionService correctionService;
     private final Random random = new Random();
 
     /**
@@ -271,7 +273,11 @@ public class PracticeService {
         if (view.finished()) {
             freemiumService.afterPracticeFinished(userId, view.categoryId());
         }
-        return new AnswerResult(correct, correctId, question.getExplanation(), view);
+        // Correction montree selon les reglages du sujet (ecran Corrections) : ce qui est cache
+        // ne sort pas du serveur.
+        var shown = correctionService.practice(view.categoryId());
+        return new AnswerResult(correct, shown.showAnswer() ? correctId : null,
+                shown.showExplanation() ? question.getExplanation() : null, view);
     }
 
     // --- Interne ----------------------------------------------------------------
@@ -391,6 +397,7 @@ public class PracticeService {
                 .findWithChoicesByIdIn(rows.stream().map(Row::questionId).toList()).stream()
                 .collect(Collectors.toMap(Question::getId, Function.identity()));
 
+        var shown = correctionService.practice(((Number) session.get("category_id")).longValue());
         List<QuestionView> views = new ArrayList<>();
         for (Row row : rows) {
             Question question = questions.get(row.questionId());
@@ -404,8 +411,8 @@ public class PracticeService {
                     choices.stream().map(c -> new ChoiceView(c.getId(), c.getText(),
                             c.getMedia() == null ? null : c.getMedia().getUrl())).toList(),
                     row.choiceId(), row.answered() ? Boolean.TRUE.equals(row.correct()) : null,
-                    row.answered() ? question.correctChoice().getId() : null,
-                    row.answered() ? question.getExplanation() : null));
+                    row.answered() && shown.showAnswer() ? question.correctChoice().getId() : null,
+                    row.answered() && shown.showExplanation() ? question.getExplanation() : null));
         }
         int total = ((Number) session.get("question_count")).intValue();
         int answered = ((Number) session.get("answered_count")).intValue();

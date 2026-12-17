@@ -174,6 +174,13 @@ public class GameSession {
     @Column(name = "anti_fraud", nullable = false)
     private boolean antiFraud;
 
+    /**
+     * SOLO question par question : « juste / faux » montre apres chaque reponse
+     * (CorrectionService), decide au lancement. Jamais avec l'anti-fraude.
+     */
+    @Column(name = "answer_feedback", nullable = false)
+    private boolean answerFeedback;
+
     /** Signalement pour revue humaine : n'affecte pas le score. */
     @Column(nullable = false)
     private boolean flagged;

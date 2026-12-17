@@ -28,6 +28,7 @@ public class PublicConfigController {
     private final DepositNumbersService depositNumbersService;
     private final TopUpAvailabilityService topUpAvailabilityService;
     private final PlayerAppService playerAppService;
+    private final HomeTabsService homeTabsService;
     private final OnlineTopUpService onlineTopUpService;
     private final AutoPayoutService autoPayoutService;
     private final WithdrawalCodeService withdrawalCodeService;
@@ -48,6 +49,12 @@ public class PublicConfigController {
     @Operation(summary = "Comportements de l'app joueur choisis par l'administrateur")
     public PlayerAppService.PlayerAppConfig appConfig() {
         return playerAppService.get();
+    }
+
+    @GetMapping("/home-tabs")
+    @Operation(summary = "Onglets de l'accueil de l'app joueur : noms, icones, ordre, affiches ou caches")
+    public HomeTabsService.HomeTabs homeTabs() {
+        return homeTabsService.get();
     }
 
     @GetMapping("/deposit-numbers")

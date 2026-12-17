@@ -30,6 +30,7 @@ import com.raikiservice.raf.common.error.ErrorCode;
 import com.raikiservice.raf.common.settings.SettingKeys;
 import com.raikiservice.raf.common.settings.SettingsService;
 import com.raikiservice.raf.leader.service.CommissionService;
+import com.raikiservice.raf.correction.service.CorrectionService;
 import com.raikiservice.raf.fraud.service.AntiFraudService;
 import com.raikiservice.raf.fraud.service.FraudProfileService;
 import com.raikiservice.raf.fraud.service.SoloAdjustment;
@@ -151,6 +152,7 @@ public class GameService {
     private final FirstSoloOfferService firstSoloOfferService;
     private final FraudProfileService fraudProfileService;
     private final AntiFraudService antiFraudService;
+    private final CorrectionService correctionService;
     private final BountyService bountyService;
     private final SoloDailyPlaysService soloDailyPlaysService;
     private final SubscriptionService subscriptionService;
@@ -538,9 +540,18 @@ public class GameService {
         picked.sort(Comparator.comparingInt(id -> difficultyRank(questions.get(id))));
 
         PlayMode mode = session.getPlayMode();
+        // Juste / faux apres chaque question (ecran Corrections) : solo question par question,
+        // jamais avec l'anti-fraude (le sans-faute casse a la fin se verrait).
+        session.setAnswerFeedback(session.isSolo() && mode == PlayMode.SEQUENTIAL && !session.isAntiFraud()
+                && correctionService.soloFeedback(quiz.getId()));
         int perQuestion = session.getQuestionDurationSeconds();
         session.setDurationSeconds(perQuestion * picked.size());
         session.setServerDeadlineAt(deadline(mode, now, picked.size(), perQuestion));
+        if (session.isAnswerFeedback()) {
+            // La pause qui suit chaque reponse ne prend rien au chrono de la partie.
+            session.setServerDeadlineAt(session.getServerDeadlineAt()
+                    .plusMillis(picked.size() * CorrectionService.FEEDBACK_PAUSE_MS));
+        }
         gameSessionRepository.save(session);
 
         List<GameSessionQuestion> draws = new ArrayList<>();
@@ -896,7 +907,8 @@ public class GameService {
         }
 
         GameSessionQuestion next = draws.get(nextIndex);
-        next.setServedAt(now);
+        // Juste / faux : la question suivante (et son chrono) part apres la pause.
+        next.setServedAt(session.isAnswerFeedback() ? now.plusMillis(CorrectionService.FEEDBACK_PAUSE_MS) : now);
         return turn(session, draws, answers, next, request, now);
     }
 
@@ -910,7 +922,23 @@ public class GameService {
                 answers.size(),
                 draws.size(),
                 currentQuestion(session, pending, loadQuestions(List.of(pending)), now),
-                null);
+                null,
+                feedback(session, answers, request));
+    }
+
+    /**
+     * Juste / faux de la reponse envoyee, si la partie le montre (sinon null). Jamais la
+     * bonne reponse. Les parties concernees n'ont pas d'anti-fraude : rien ne sera fausse.
+     */
+    private static Boolean feedback(GameSession session, List<GameAnswer> answers, AnswerQuestionDto request) {
+        if (!session.isAnswerFeedback()) {
+            return null;
+        }
+        return answers.stream()
+                .filter(answer -> answer.getQuestionId().equals(request.questionId()))
+                .findFirst()
+                .map(GameAnswer::isCorrect)
+                .orElse(null);
     }
 
     private GameTurnResponse finished(GameSession session, Long userId,
@@ -923,7 +951,8 @@ public class GameService {
                 answers.size(),
                 draws.size(),
                 null,
-                result(session, userId));
+                result(session, userId),
+                feedback(session, answers, request));
     }
 
     /**

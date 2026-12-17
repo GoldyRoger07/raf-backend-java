@@ -92,6 +92,18 @@ public final class SettingKeys {
      */
     public static final String APP_PRACTICE_QUESTIONS = "app.practice.questions";
     /**
+     * Entrainement : bonne reponse montree apres chaque question (CorrectionService), active
+     * par defaut. Un sujet peut avoir sa valeur (categories.practice_show_answer).
+     */
+    public static final String APP_PRACTICE_SHOW_ANSWER = "app.practice.show_answer";
+    /** Entrainement : explication montree apres chaque question, active par defaut (categories.practice_show_explanation). */
+    public static final String APP_PRACTICE_SHOW_EXPLANATION = "app.practice.show_explanation";
+    /**
+     * Solo : « juste / faux » apres chaque question, sans la bonne reponse (CorrectionService),
+     * coupe par defaut. Un quiz peut avoir sa valeur (quizzes.answer_feedback).
+     */
+    public static final String APP_SOLO_ANSWER_FEEDBACK = "app.solo.answer_feedback";
+    /**
      * Freemium (FreemiumService) : l'entrainement propose le quiz solo payant relie a chaque
      * sujet. Coupe par defaut. Rappel unique apres N entrainements sans partie solo.
      */
@@ -143,6 +155,11 @@ public final class SettingKeys {
      * d'invitations differentes ({@code .gap_hours}).
      */
     public static final String APP_INVITES = "app.invites";
+    /**
+     * Onglets de l'accueil de l'app joueur (HomeTabsService) : prefixe des cles
+     * {@code .order}, {@code .default} et {@code .<onglet>.visible / .label_fr / .label_ht / .icon}.
+     */
+    public static final String APP_HOME_TABS = "app.home_tabs";
     private static final String APP_PREFIX = "app.";
 
     /** Parametre gere par son propre ecran, hors de la liste des parametres entiers. */
